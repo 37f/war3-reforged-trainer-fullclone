@@ -2,7 +2,15 @@
 
 # 魔兽争霸 III 重制版修改器 FullClone
 
-## 当前正式版 · v2.2.6 FullClone R34
+## 当前正式版 · v2.2.8 FullClone R37
+
+基于原作者 v2.2.8。支持经典版 1.29.2.9231 和重制版 3.0+ 自动匹配。经典版可在全局快捷键面板启用 Ctrl+Shift+K「秒杀选中单位」。本版同时收录当前地图与任务读取、队伍监视记忆和作者的旧装备随机分配部位功能。
+
+- [正式发布与下载](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.8-fullclone-r37)
+- [Windows x64 单文件 EXE](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37.exe) · [完整源码 ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37-source.zip)
+- [源码目录](source-v2.2.8/) · [更新说明](releases/v2.2.8-R37/R37_CHANGELOG_ZH.md) · [SHA-256 校验](releases/v2.2.8-R37/SHA256SUMS-R37.txt)
+
+## 上一正式版 · v2.2.6 FullClone R34
 
 基于原作者 v2.2.6，保留 30 格背包套装、同层天赋合并和快捷键设置记忆，迁入 R33 的大象功能、外交模板拖放、原队伍与单位归属恢复、任务与条件和三套界面。
 
@@ -12,7 +20,7 @@
 
 396 项自动化测试通过，冻结 EXE 已完成离线界面核对。实际游戏内操作尚未验收。
 
-## 最新预发布 · v2.2.7 FullClone R36-Test
+## 历史预发布 · v2.2.7 FullClone R36-Test
 
 迁入原作者 v2.2.7 的资源锁定、批量操作反馈和存档扫描修复。大象功能新增「操作历史」，可查看本图最近 30 次单位转交及外交模板操作，并按次撤销。
 

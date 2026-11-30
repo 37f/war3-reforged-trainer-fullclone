@@ -4,7 +4,15 @@
 
 FullClone is an unofficial extension of the [original Warcraft III: Reforged Trainer](https://github.com/dc114154qq/war3-reforged-trainer).
 
-## Current release · v2.2.6 FullClone R34
+## Current release · v2.2.8 FullClone R37
+
+Based on the original v2.2.8 trainer, this release detects Classic 1.29.2.9231 and Reforged 3.0+ automatically. Classic gains an opt-in Ctrl+Shift+K shortcut for killing selected units. Current-map and quest inspection, team monitor preferences, and the author's random equipment slot option are included.
+
+- [Release and downloads](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.8-fullclone-r37)
+- [Windows x64 executable](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37.exe) · [Complete source ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37-source.zip)
+- [Browse source](source-v2.2.8/) · [Release notes in Chinese](releases/v2.2.8-R37/R37_CHANGELOG_ZH.md) · [SHA-256 checksums](releases/v2.2.8-R37/SHA256SUMS-R37.txt)
+
+## Previous stable release · v2.2.6 FullClone R34
 
 This release brings the R33 extensions to the original trainer’s v2.2.6. It includes the new 30-slot backpack loadouts, same-tier talent effect merging, saved hotkey preferences, and the existing FullClone gameplay, diplomacy, quest inspection, and layout features.
 
@@ -14,7 +22,7 @@ This release brings the R33 extensions to the original trainer’s v2.2.6. It in
 
 The build passed 396 automated tests and an offline check of the packaged desktop UI. Live game operations have yet to be verified for this release.
 
-## Latest prerelease · v2.2.7 FullClone R36-Test
+## Earlier prerelease · v2.2.7 FullClone R36-Test
 
 This build incorporates the original trainer’s v2.2.7 fixes for resource locks, batch operation feedback, and save folder scanning. In the Elephant panel, Operation History shows the last 30 unit transfers and diplomacy template changes for the current map and lets you undo individual operations.
 

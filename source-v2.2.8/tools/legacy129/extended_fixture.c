@@ -1,0 +1,229 @@
+#include <stdio.h>
+#include <string.h>
+#include "legacy_protocol.h"
+
+#define FOOTMAN 0x68666f6fu
+#define POTION 0x70686561u
+#define RING 0x72617466u
+#define BLIZZARD 0x4148627au
+
+static unsigned checks, failures;
+static uint32_t owner[8]={0,11,12}, unit_ptr[8]={0,10001,10002}, caster_ability;
+static int paused[3], gold[3]={0,10000,0}, player_tech, color;
+static float xp_rate=1.f;
+static float unit_hp[8]={0,500,500,500};
+static uint32_t speed_code=802;
+static int build_calls, accepted_casts, learned=1;
+static float cooldowns[3]={0,3.0f,5.0f};
+static unsigned group_index, next_item=5;
+static int reject_remove;
+static uint32_t inventory[6];
+static struct { uint32_t type; float x,y; int owned,visible; } items[24]={
+    {0}, {POTION,1,2,0,1}, {RING,12,24,0,1}, {POTION,13,24,1,1}, {RING,1,5,0,0},
+};
+#define CHECK(ok) do {++checks;if(!(ok)){++failures;fprintf(stderr,"line %d: %s\n",__LINE__,#ok);}} while(0)
+
+static uint32_t bits(float value){uint32_t result;memcpy(&result,&value,sizeof(result));return result;}
+static uint32_t __cdecl unit_state(uint32_t u,int state){return bits(state==0 ? unit_hp[u] : 500.f);}
+static void __cdecl put_state(uint32_t u,int state,float* value){if(state==0)unit_hp[u]=*value;}
+static uint32_t __cdecl type(uint32_t u){return u>0 && u<8 && unit_ptr[u] ? FOOTMAN : 0;}
+static uintptr_t __cdecl unit(uint32_t u){return u<8 ? unit_ptr[u] : 0;}
+static uint32_t __cdecl owning(uint32_t u){return owner[u];}
+static uint32_t __cdecl player(int slot){return slot>=0 && slot<3 ? 11+slot : 0;}
+static int __cdecl player_id(uint32_t p){return p>=11 && p<=13 ? (int)p-11 : -1;}
+static void __cdecl set_owner(uint32_t u,uint32_t p,int change_color){CHECK(change_color==1);owner[u]=p;}
+static unsigned char __cdecl is_paused(uint32_t u){return (unsigned char)paused[u];}
+static void __cdecl pause_unit(uint32_t u,int value){paused[u]=value;}
+static int __cdecl get_gold(uint32_t u){return gold[u];}
+static void __cdecl set_gold(uint32_t u,int value){gold[u]=value;}
+static int __cdecl ability_level(uint32_t u,uint32_t raw){return u==3 ? (raw==caster_ability) : (u>0 && u<3 && raw==BLIZZARD ? learned : 0);}
+static int read_abilities(uint32_t u,AbilityRow* rows,uint32_t* count,uint32_t* items){
+    (void)u;*items=0;*count=learned ? 1 : 0;rows[0]=(AbilityRow){BLIZZARD,1,0};return 0;
+}
+static unsigned char __cdecl remove_ability(uint32_t u,uint32_t raw){CHECK(u==1 && raw==BLIZZARD);learned=0;return 1;}
+static unsigned char __cdecl is_type(uint32_t u,int marker){return u==1 && marker==2;}
+static unsigned char __cdecl is_hidden(uint32_t u){(void)u;return 0;}
+static uint32_t __cdecl local_player(void){return 11;}
+static uint32_t __cdecl create_group(void){return 55;}
+static void __cdecl enum_owner(uint32_t group,uint32_t p,uint32_t filter){
+    CHECK(group==55 && (p==11 || p==12) && filter==0);
+    group_index=1;
+}
+static uint32_t __cdecl first_of_group(uint32_t group){(void)group;return group_index<3 ? group_index : 0;}
+static void __cdecl remove_group_unit(uint32_t group,uint32_t id){CHECK(group==55 && id==group_index);++group_index;}
+static void __cdecl destroy_group(uint32_t group){CHECK(group==55);}
+static void __cdecl reset_all(uint32_t u){cooldowns[u]=0;}
+static uint32_t __cdecl remaining(uint32_t u,uint32_t raw){CHECK(raw==BLIZZARD);return bits(cooldowns[u]);}
+static void __cdecl reset_one(uint32_t u,uint32_t raw){CHECK(raw==BLIZZARD);cooldowns[u]=0;}
+static uint32_t __cdecl get_speed(void){return speed_code;}
+static void __cdecl set_speed(uint32_t code){speed_code=code;}
+static uint32_t __cdecl convert_speed(int level){return (uint32_t)level+800;}
+static void __cdecl progress(uint32_t u,int value){CHECK(u==1 && value==100);++build_calls;}
+static uint32_t __cdecl create_caster(uint32_t p,int raw,float* x,float* y,float* facing){
+    (void)x;(void)y;(void)facing;CHECK(p==11 && raw==FOOTMAN);
+    owner[3]=p;unit_ptr[3]=10003;return 3;
+}
+static void __cdecl two_arguments(uint32_t u,int value){(void)u;(void)value;}
+static void __cdecl color_arguments(uint32_t u,int r,int g,int b,int a){(void)u;(void)r;(void)g;(void)b;(void)a;}
+static void __cdecl acquire(uint32_t u,float* value){CHECK(u==3 && *value==0);}
+static void __cdecl lifetime(uint32_t u,uint32_t id,float* time){CHECK(u==3 && id==0x42544c46u && *time>0);}
+static unsigned char __cdecl add_spell(uint32_t u,uint32_t raw){CHECK(u==3);caster_ability=raw;return 1;}
+static unsigned char __cdecl target_spell(uint32_t u,int order,uint32_t target){
+    CHECK(u==3 && order==852586 && target==2);++accepted_casts;return 1;
+}
+static unsigned char __cdecl enemy(uint32_t u,uint32_t p){return u==2 && p==11;}
+static int __cdecl max_tech(uint32_t p,uint32_t raw){(void)p;(void)raw;return 3;}
+static int __cdecl get_tech(uint32_t p,uint32_t raw,int specific){(void)p;(void)raw;CHECK(specific==1);return player_tech;}
+static void __cdecl set_tech(uint32_t p,uint32_t raw,int value){(void)p;(void)raw;player_tech=value;}
+static uint32_t __cdecl convert_color(int value){return (uint32_t)value+100;}
+static void __cdecl set_color(uint32_t p,uint32_t v){CHECK(p==11);color=(int)v;}
+static uint32_t __cdecl get_color(uint32_t p){CHECK(p==11);return (uint32_t)color;}
+static void __cdecl set_rate(uint32_t p,float* value){CHECK(p==11);xp_rate=*value;}
+static uint32_t __cdecl get_rate(uint32_t p){CHECK(p==11);return bits(xp_rate);}
+static uint32_t __cdecl item_type(uint32_t i){return items[i].type;}
+static uintptr_t __cdecl item_widget(uint32_t i){return items[i].type ? 20000+i : 0;}
+static unsigned char __cdecl item_owned(uint32_t i){return (unsigned char)items[i].owned;}
+static unsigned char __cdecl item_visible(uint32_t i){return (unsigned char)items[i].visible;}
+static uint32_t __cdecl item_x(uint32_t i){return bits(items[i].x);}
+static uint32_t __cdecl item_y(uint32_t i){return bits(items[i].y);}
+static uint32_t __cdecl item_life(uint32_t i){return bits(items[i].type ? 25.f : 0.f);}
+static void __cdecl item_move(uint32_t i,float* x,float* y){items[i].x=*x;items[i].y=*y;}
+static uint32_t __cdecl create_item(uint32_t code,float* x,float* y){
+    if(code!=POTION && code!=RING)return 0;
+    unsigned handle=next_item++;
+    items[handle].type=code;
+    items[handle].x=*x+64.f;items[handle].y=*y;
+    items[handle].visible=0;items[handle].owned=0;
+    return handle;
+}
+static void __cdecl remove_item(uint32_t item){if(!reject_remove)items[item].type=0;}
+static uint32_t __cdecl inventory_slot(uint32_t hero,int slot){return hero==1 ? inventory[slot] : 0;}
+static int __cdecl inventory_size(uint32_t hero){return hero==1 ? 6 : 0;}
+static uint32_t __cdecl item_class(uint32_t item){(void)item;return 1;}
+static uint32_t __cdecl convert_class(int id){return (uint32_t)id;}
+static unsigned char __cdecl add_item(uint32_t hero,uint32_t item){
+    if(hero!=1)return 0;
+    for(unsigned i=0;i<6;i++)if(!inventory[i]){
+        inventory[i]=item;items[item].owned=1;return 1;
+    }
+    return 0;
+}
+static int cursor(Packet* p,float* x,float* y){(void)p;*x=400.f;*y=-350.f;return 0;}
+static int ground(Packet* p,int (*visit)(void*,uintptr_t,uint32_t),void* state){
+    (void)p;
+    for(uint32_t id=1;id<5;id++)if(!visit(state,item_widget(id),id))break;
+    return 0;
+}
+
+static NativeFns n={
+    .GetUnitState=unit_state,.ResolveUnit=unit,.GetUnitTypeId=type,.GetOwningPlayer=owning,.SetUnitOwner=set_owner,
+    .Player=player,.GetPlayerId=player_id,.IsUnitPaused=is_paused,.PauseUnit=pause_unit,.GetResourceAmount=get_gold,
+    .SetResourceAmount=set_gold,.GetUnitAbilityLevel=ability_level,.GetPlayerTechMaxAllowed=max_tech,
+    .GetPlayerTechCount=get_tech,.SetPlayerTechResearched=set_tech,.ConvertPlayerColor=convert_color,.SetPlayerColor=set_color,
+    .GetPlayerColor=get_color,.SetPlayerHandicapXP=set_rate,.GetPlayerHandicapXP=get_rate,.GetItemTypeId=item_type,
+    .ResolveItemWidget=item_widget,.IsItemOwned=item_owned,.IsItemVisible=item_visible,.GetItemX=item_x,.GetItemY=item_y,
+    .GetWidgetLife=item_life,.SetItemPosition=item_move,.ReadMouseWorld=cursor,.ReadGroundItems=ground,
+    .IsUnitHidden=is_hidden,.GetLocalPlayer=local_player,.CreateGroup=create_group,.GroupEnumUnitsOfPlayer=enum_owner,
+    .FirstOfGroup=first_of_group,.GroupRemoveUnit=remove_group_unit,.DestroyGroup=destroy_group,
+    .UnitResetCooldown=reset_all,.BlzGetUnitAbilityCooldownRemaining=remaining,.BlzEndUnitAbilityCooldown=reset_one,
+    .CreateItem=create_item,.RemoveItem=remove_item,.GetUnitX=item_x,.GetUnitY=item_y,.UnitInventorySize=inventory_size,
+    .UnitItemInSlot=inventory_slot,.GetItemType=item_class,.ConvertItemType=convert_class,.UnitAddItem=add_item,
+    .IsUnitType=is_type,.SetUnitState=put_state,.ReadAbilities=read_abilities,.UnitRemoveAbility=remove_ability,
+    .ConvertGameSpeed=convert_speed,.GetGameSpeed=get_speed,.SetGameSpeed=set_speed,
+    .UnitSetConstructionProgress=progress,.UnitSetUpgradeProgress=progress,.BlzIsUnitInvulnerable=is_hidden,.IsUnitEnemy=enemy,
+    .CreateUnit=create_caster,.SetUnitPathing=two_arguments,.SetUnitUseFood=two_arguments,.SetUnitInvulnerable=two_arguments,
+    .BlzSetUnitMaxMana=two_arguments,.SetUnitVertexColor=color_arguments,.SetUnitAcquireRange=acquire,
+    .UnitApplyTimedLife=lifetime,.UnitAddAbility=add_spell,.IssueTargetOrderById=target_spell,
+};
+
+static Packet request(uint32_t action,uint32_t target,uint32_t seq){
+    Packet p={.action=action,.target=target,.expected_player=player((int)target),
+              .nonce=4,.seq=seq,.world=123,.expected_world=123,.unit_count=1,.expected_count=1};
+    p.units[0]=(UnitRow){.handle=1,.type=FOOTMAN,.owner=(uint32_t)player_id(owner[1])};
+    p.expected_units[0]=1;p.expected_types[0]=FOOTMAN;p.expected_owners[0]=p.units[0].owner;
+    return p;
+}
+
+int main(void){
+    Packet a=request(TRANSFER_OWNER,1,2);
+    CHECK(legacy_extended_execute(&a,&n)==0 && a.applied==1 && owner[1]==12 && a.tech_count==1);
+    CHECK(a.tech_codes[0]==1 && a.tech_codes[2]==0 && a.tech_codes[3]==1 && a.tech_codes[4]==2 && !a.tech_codes[5]);
+    Packet b=request(TRANSFER_OWNER,2,4);
+    CHECK(legacy_extended_execute(&b,&n)==0 && owner[1]==13 && b.tech_codes[5]==2);
+    Packet undo=request(UNDO_OWNERS,0,6);undo.tech_count=1;memcpy(undo.tech_codes,a.tech_codes,24);
+    CHECK(legacy_extended_execute(&undo,&n)==152 && !undo.applied && owner[1]==13);
+    memcpy(undo.tech_codes,b.tech_codes,24);
+    CHECK(legacy_extended_execute(&undo,&n)==0 && undo.applied==1 && owner[1]==12);
+    undo.applied=0;memcpy(undo.tech_codes,a.tech_codes,24);
+    CHECK(legacy_extended_execute(&undo,&n)==0 && undo.applied==1 && owner[1]==11);
+    a=request(TRANSFER_OWNER,1,8);
+    CHECK(legacy_extended_execute(&a,&n)==0 && owner[1]==12);
+    unit_ptr[1]=10010;undo.applied=0;memcpy(undo.tech_codes,a.tech_codes,24);
+    CHECK(legacy_extended_execute(&undo,&n)==152 && !undo.applied && owner[1]==12);
+    unit_ptr[1]=10001;
+    Packet p=request(RESTORE_OWNER,0,10);
+    CHECK(legacy_extended_execute(&p,&n)==0 && p.applied==1 && owner[1]==11 && p.tech_count==1 && p.tech_codes[0]==1);
+    p=request(UNIT_PAUSE,0,12);p.kind=1;
+    CHECK(legacy_extended_execute(&p,&n)==0 && paused[1] && p.applied==1);
+    p.applied=0;CHECK(legacy_extended_execute(&p,&n)==0 && !p.applied);
+    p.expected_types[0]=0;CHECK(legacy_extended_execute(&p,&n)==105);
+    p=request(GOLD_MINE,0,14);p.a=888;
+    CHECK(legacy_extended_execute(&p,&n)==0 && gold[1]==888 && p.applied==1);
+    gold[1]=0;p.applied=0;CHECK(legacy_extended_execute(&p,&n)==151 && !p.applied);
+    p=request(PLAYER_COLOR,0,16);p.a=23;
+    CHECK(legacy_extended_execute(&p,&n)==0 && color==123);
+    p=request(EXPERIENCE_RATE,0,18);p.a=3250;
+    CHECK(legacy_extended_execute(&p,&n)==0 && xp_rate==3.25f);
+    p=request(TECH_LEVEL,0,20);p.a=0x5261726du;p.b=4;
+    CHECK(legacy_extended_execute(&p,&n)==146 && !p.applied);
+    p.b=3;CHECK(legacy_extended_execute(&p,&n)==0 && player_tech==3);
+    p.b=1;p.applied=0;CHECK(legacy_extended_execute(&p,&n)==153 && !p.applied && player_tech==3);
+    p=request(GATHER_ITEMS,0,22);p.kind=1;p.tech_count=1;p.tech_codes[0]=POTION;
+    CHECK(legacy_extended_execute(&p,&n)==0 && p.applied==1 && items[1].x==400 && items[1].y==-350);
+    CHECK(items[2].x==12 && items[3].x==13 && items[4].x==1);
+    p.kind=2;p.applied=0;
+    CHECK(legacy_extended_execute(&p,&n)==0 && p.applied==1 && items[2].x==400 && items[4].x==1);
+    p.kind=0;p.applied=0;CHECK(legacy_extended_execute(&p,&n)==106 && !p.applied);
+    p.tech_count=0;p.expected_world=111;
+    CHECK(legacy_extended_execute(&p,&n)==105 && !p.applied);
+    p=request(SUPPLY_PACK,0,24);p.units[0].hero=1;
+    p.tech_count=2;p.tech_codes[0]=POTION;p.tech_codes[2]=RING;
+    CHECK(legacy_extended_execute(&p,&n)==0 && p.applied==2);
+    CHECK(inventory[0]==5 && inventory[1]==6 && items[5].owned && items[6].owned);
+    CHECK(items[5].x==items[1].x+64 && !items[5].visible);
+    p.applied=0;p.tech_codes[2]=0x41414141u;
+    CHECK(legacy_extended_execute(&p,&n)==158 && !p.applied && p.stage==0x41414141u && !items[7].type);
+    reject_remove=1;
+    CHECK(legacy_extended_execute(&p,&n)==158 && p.applied==1 && items[8].type==POTION);
+    reject_remove=0;
+    p=request(SUPPLY_PACK,0,26);p.kind=1;p.tech_count=1;p.tech_codes[0]=RING;
+    CHECK(legacy_extended_execute(&p,&n)==145 && !p.applied && !items[9].type);
+    p=request(RESET_ONE_COOLDOWN,0,28);p.a=BLIZZARD;
+    CHECK(legacy_extended_execute(&p,&n)==0 && p.applied==1 && cooldowns[1]==0 && cooldowns[2]==5.f);
+    p.applied=0;CHECK(legacy_extended_execute(&p,&n)==0 && !p.applied);
+    cooldowns[1]=3.f;
+    p=request(RESET_LOCAL_COOLDOWNS,0,30);p.unit_count=0;
+    CHECK(legacy_extended_execute(&p,&n)==0 && p.applied==1 && cooldowns[1]==0 && cooldowns[2]==5.f);
+    p.local_player=1;p.applied=0;
+    CHECK(legacy_extended_execute(&p,&n)==105 && !p.applied);
+    p=request(CLASSIC_GAME_SPEED,0,32);p.a=4;
+    CHECK(legacy_pending_execute(&p,&n)==0 && speed_code==804 && p.applied==1);
+    p.applied=0;CHECK(legacy_pending_execute(&p,&n)==0 && speed_code==802 && p.warnings==1);
+    p.applied=0;CHECK(legacy_pending_execute(&p,&n)==0 && speed_code==804);
+    speed_code=803;p.applied=0;
+    CHECK(legacy_pending_execute(&p,&n)==0 && speed_code==803 && p.warnings==3 && !p.applied);
+    p=request(HEAL_LOCAL_UNITS,0,34);unit_hp[1]=200;unit_hp[2]=150;
+    CHECK(legacy_pending_execute(&p,&n)==0 && unit_hp[1]==500 && unit_hp[2]==150 && p.applied==1);
+    p=request(COMPLETE_LOCAL_BUILDINGS,0,36);
+    CHECK(legacy_pending_execute(&p,&n)==0 && build_calls==2 && p.applied==1);
+    p=request(REMOVE_HERO_ABILITIES,0,38);p.units[0].hero=1;p.tech_count=1;p.tech_codes[0]=BLIZZARD;
+    CHECK(legacy_pending_execute(&p,&n)==0 && !learned && p.applied==1);
+    p=request(CREATE_CATALOG_ITEMS,0,40);p.tech_count=2;p.tech_codes[0]=POTION;p.tech_codes[1]=RING;
+    CHECK(legacy_pending_execute(&p,&n)==0 && p.applied==2 && items[10].type==POTION && items[11].type==RING);
+    p=request(CLASSIC_SPELL_BATCH,0,42);p.kind=6;p.player_count=2;
+    p.players[0]=(PlayerRow){.slot=0,.handle=11,.state=1};
+    p.players[1]=(PlayerRow){.slot=1,.handle=12,.state=1};
+    CHECK(legacy_pending_execute(&p,&n)==0 && p.applied==1 && accepted_casts==1);
+    printf("{\"suite\":\"extended\",\"assertions\":%u,\"failures\":%u,\"game_attached\":false}\n",checks,failures);
+    return failures ? 1 : 0;
+}
