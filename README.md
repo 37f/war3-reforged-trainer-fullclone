@@ -6,7 +6,7 @@
 
 基于原作者 v2.2.8。支持经典版 1.29.2.9231 和重制版 3.0+ 自动匹配。经典版可在全局快捷键面板启用 Ctrl+Shift+K「秒杀选中单位」。本版同时收录当前地图与任务读取、队伍监视记忆和作者的旧装备随机分配部位功能。
 
-2026-12-02 更新加入经典版任务区域的镜头跳转，并修正官方战役章节读取、远距离复制落点和部分技能。
+2026-12-02 更新加入经典版任务区域的镜头跳转，并修复官方战役章节读取、远距离复制落点和部分技能。
 
 - [正式发布与下载](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.8-fullclone-r37)
 - [Windows x64 单文件 EXE](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37.exe) · [完整源码 ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37-source.zip)
