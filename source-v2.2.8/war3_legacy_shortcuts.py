@@ -95,7 +95,7 @@ DANGEROUS_SHORTCUTS = frozenset(('kill_unit','explode','drop_inventory','kill_ow
 MOUSE_SHORTCUTS = frozenset(('teleport','clone_self','clone','mass_clone','reinforce','call_reinforcements',
                             'revive_selected','point_spell','gather_items','create_all_items'))
 
-DEFAULT_OPTIONS = dict(count='1', owner='self', player='', formation='source', gap='128', rawcode='zhyd',
+DEFAULT_OPTIONS = dict(count='1', ownerEnabled='0', owner='self', player='', formation='source', gap='128', rawcode='zhyd',
                        itemId='ckng', abilityId='AOsh', technologyId='Rost', armyScope='all', freezeBuildings='0',
                        scale='1.0', level='1', strength='', agility='', intelligence='',
                        customLevel='0', customAttributes='0', skillLevel='1', charges='1',
@@ -105,7 +105,7 @@ DEFAULT_OPTIONS = dict(count='1', owner='self', player='', formation='source', g
                        supply_name_1='恢复用品', supply_name_2='回城用品', supply_name_3='测试装备',
                        supply_text_1='', supply_text_2='', supply_text_3='', pauseUnit='pause', pauseGame='pause',
                        resetAbilityId='Apxf', skillPoints='1',
-                       gameSpeed='4', fullscreenCount='5',
+                       gameSpeed='2', fullscreenCount='5',
                        **{f'artifact{i}':code for i,code in enumerate(DEFAULT_ARTIFACT_CODES,1)})
 TRIGGER_KEYS = frozenset(key for _, _, _, keys, _, _ in SHORTCUTS for key in keys if key != VK_SHIFT)
 
@@ -115,6 +115,12 @@ def shortcut_rows(disabled, *, active=()):
     return [dict(id=action, keys=keys, label=label, category=groups[action], available=True, active=action in active,
                  enabled=action not in disabled, danger=action in DANGEROUS_SHORTCUTS, mouse=action in MOUSE_SHORTCUTS)
             for action,keys,label,*_ in SHORTCUTS]
+
+
+def spawn_action(rawcode, options):
+    if options['ownerEnabled'] == '1':
+        return 'spawn_unit', {'rawcode': rawcode, 'owner': options['owner'], 'playerKey': options['player']}
+    return 'reinforce', {'rawcode': rawcode}
 
 
 def action_params(action, options):
@@ -148,7 +154,9 @@ def action_params(action, options):
         return action, {'value': options['skillPoints']}
     if action == 'charges':
         return action, {'value': options['charges']}
-    if action in ('reinforce', 'call_reinforcements'):
+    if action == 'call_reinforcements':
+        return spawn_action(options['rawcode'].strip(), options)
+    if action == 'reinforce':
         return 'reinforce', {'rawcode': options['rawcode'].strip()}
     if action in ('tech', 'preset_tech'):
         return 'tech', {'rawcode': options['technologyId'].strip()}

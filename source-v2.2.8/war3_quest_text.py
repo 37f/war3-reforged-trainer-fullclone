@@ -54,6 +54,8 @@ class QuestText:
         label=name
         if name.startswith('gg_rct_'):return self.text('区域“','Region “')+name[7:].replace('_',' ')+'”'
         kind=self.types.get(name)
+        if kind=='boolean' and name.casefold()=='udg_gameover':
+            return self.text('关卡结束标记','map-end flag')
         labels={'integer':('计数','Counter'),'real':('数值','Value'),'boolean':('标记','Flag'),
                 'unit':('单位','Unit'),'group':('单位组','Unit group'),'rect':('区域','Region'),'timer':('计时器','Timer')}
         if kind in labels:return self.text(*labels[kind])+'“'+label+'”'
@@ -65,7 +67,9 @@ class QuestText:
             constants={'true':'是','false':'否','GAME_DIFFICULTY_EASY':'简单难度',
                 'GAME_DIFFICULTY_NORMAL':'普通难度','GAME_DIFFICULTY_HARD':'困难难度',
                 'MAP_CONTROL_USER':'真人玩家','MAP_CONTROL_COMPUTER':'电脑玩家'}
-            return constants[value] if not self.en and value in constants else self.name(value)
+            if not self.en and value in constants:return constants[value]
+            label=self.name(value)
+            return label+self.text('为真',' is true') if self.types.get(value)=='boolean' else label
         if e.kind in ('number','rawcode'):return value
         if e.kind=='string':return '“'+clean_text(value)+'”'
         if e.kind=='bool':return self.text('是','true') if e.value else self.text('否','false')
@@ -73,7 +77,7 @@ class QuestText:
         if e.kind=='index':return self.expr(a[0])+self.text('的第 ',' entry ')+self.expr(a[1])+self.text('项','')
         if e.kind=='unary':
             if value=='not' and a[0].kind=='variable' and self.types.get(a[0].value)=='boolean':
-                return self.name(a[0].value)+self.text('为否（未满足）',' is false')
+                return self.name(a[0].value)+self.text('为否',' is false')
             return self.text('不满足：','NOT: ')+self.expr(a[0]) if value=='not' else value+self.expr(a[0])
         if e.kind=='binary':
             if value in ('and','or'):
@@ -92,11 +96,22 @@ class QuestText:
                 collect(a[0]);collect(a[1])
                 prefix=self.text('全部满足：','ALL: ') if value=='and' else self.text('满足任一项：','ANY: ')
                 return prefix+'（'+'；'.join(nodes)+'）'
+            if (value in ('<=','==') and a[0].kind=='call' and a[0].value in ('CountUnitsInGroup','BlzGroupGetSize')
+                    and len(a[0].args)==1 and a[1].kind=='number' and str(a[1].value)=='0'):
+                return self.expr(a[0].args[0])+self.text('已清空',' is empty')
             ops={'==':('等于','equals'),'!=':('不等于','differs from'),'>=':('不少于','at least'),
                  '<=':('不多于','at most'),'>':('大于','greater than'),'<':('小于','less than'),
                  '+':('加','plus'),'-':('减','minus'),'*':('乘','times'),'/':('除以','divided by')}
             if value in ops:return self.expr(a[0])+' '+self.text(*ops[value])+' '+self.expr(a[1])
         if e.kind=='call':
+            if value=='QueuedTriggerDispatch' and len(a)==1:
+                if a[0].kind=='bool' and a[0].value:
+                    return self.text('排队成功且轮到该触发器执行','trigger is queued and reaches its turn')
+                return self.text('轮到排队触发器执行时还需满足（','at queued dispatch, also require (')+self.expr(a[0])+self.text('）',')')
+            if value=='IsUnitInGroup' and len(a)==2:
+                return self.expr(a[0])+self.text('属于',' belongs to ')+self.expr(a[1])
+            if value=='IsUnitGroupEmptyBJ' and len(a)==1:
+                return self.expr(a[0])+self.text('已清空',' is empty')
             if value=='Player' and len(a)==1 and a[0].kind=='number':
                 try:return self.text('玩家 ','Player ')+str(int(str(a[0].value))+1)
                 except ValueError:pass
@@ -119,6 +134,7 @@ class QuestText:
             unary={'IsUnitDeadBJ':('已死亡','is dead'),'IsUnitAliveBJ':('仍存活','is alive'),
                 'IsUnitGroupDeadBJ':('中的全部单位已死亡',' has no living units'),
                 'CountUnitsInGroup':('的单位数量',' unit count'),
+                'BlzGroupGetSize':('的单位数量',' unit count'),
                 'IsQuestCompleted':('已完成','is completed'),'IsQuestFailed':('已失败','has failed'),
                 'IsQuestItemCompleted':('目标已完成','objective is completed'),'IsQuestDiscovered':('已被发现','is discovered'),
                 'GetHeroLevel':('的英雄等级',' hero level'),'GetUnitTypeId':('的单位ID',' unit ID'),
@@ -132,7 +148,7 @@ class QuestText:
             if value=='AllowVictoryDefeat':return self.text('标准胜败结算已获允许（许可状态未实时读取）','standard result permission is enabled (not read live)')
             if value in ('RegistrationOccurred','UnconfirmedRegistration'):
                 return self.text('此前的事件注册需要实际发生，当前无法确认','earlier event registration must have occurred; unconfirmed')
-            return self.text('尚无法解释的脚本条件（','Unexplained script condition (')+value+')'
+            return self.text('尚无法解释的脚本条件（','Unexplained script condition (')+value+self.text('）',')')
         return self.text('尚无法解释的脚本条件','Unexplained script condition')
 
     def event(self,value):
@@ -141,6 +157,15 @@ class QuestText:
         try:e=self.parse(value[3:])
         except ValueError:return self.text('事件含义尚无法解释；可查看脚本依据','Event meaning unavailable; see script evidence')
         name=str(e.value);a=e.args
+        if name in ('TriggerRegisterPlayerUnitEvent','TriggerRegisterPlayerUnitEventSimple') and len(a)>2 and a[2].value=='EVENT_PLAYER_UNIT_DEATH':
+            return self.expr(a[1])+self.text(' 的单位死亡时',' loses a unit')
+        player_events={
+            'TriggerRegisterPlayerEventEndCinematic':('请求跳过过场时',' requests to skip the cinematic'),
+            'TriggerRegisterPlayerEventVictory':('触发胜利事件时',' triggers a victory event'),
+            'TriggerRegisterPlayerEventDefeat':('触发失败事件时',' triggers a defeat event'),
+        }
+        if name in player_events and len(a)>1:
+            return self.expr(a[1])+('' if self.en else ' ')+self.text(*player_events[name])
         events={'EVENT_PLAYER_UNIT_DEATH':('有单位死亡时','when a unit dies'),
                 'EVENT_UNIT_DEATH':('指定单位死亡时','when the specified unit dies'),
                 'EVENT_UNIT_RESCUED':('指定单位获救时','when the specified unit is rescued'),

@@ -88,22 +88,38 @@ def file_options(path):
     return dict(success=True, path=str(path), campaign=suffix == '.w3n', chapters=options)
 
 
-def _source(path,chapter,*,preferred_language=None,text_locale=None):
+def _normalize_stock_wts(wts):
+    # Some original localized chapters end a string before its last objective,
+    # or leave an export fragment between the closing brace and the next record.
+    wts = re.sub(rb'(?m)^}[ \t]*\r?\n(?=(?:[ \t]+-[ \t]+[^\r\n]+\r?\n)+}[ \t]*\r?$)', b'', wts)
+    return re.sub(rb'(?m)(^}[ \t]*\r?\n)>[^\r\n]*\r?\n(?=[ \t]*STRING[ \t]+\d+\b)', rb'\1', wts)
+
+
+def _source(path,chapter,*,preferred_language=None,text_locale=None,stock_archive=False):
     if text_locale is None:text_locale=game_text_locale()
     path=Path(path).resolve(strict=True)
-    if path.suffix.casefold() not in ('.w3n','.w3x','.w3m'):raise ValueError('请选择战役或地图文件')
+    suffix=path.suffix.casefold()
+    if suffix not in ('.w3n','.w3x','.w3m') and not (stock_archive and suffix=='.mpq' and chapter):
+        raise ValueError('请选择战役或地图文件')
     before=(path.stat().st_size,path.stat().st_mtime_ns)
     with Archive(path) as a:
-        if path.suffix.casefold()=='.w3n':
+        if suffix=='.w3n':
             from war3_object_tables import campaign_maps
             chapters=campaign_maps(a.read('war3campaign.w3f'))
             if not chapter:return None,list(chapters)
             matches=[p for p in chapters if p.casefold()==chapter.replace('/','\\').casefold()]
             if len(matches)!=1:raise ValueError('请从战役章节列表中选择地图')
-            blob=a.read(matches[0]);campaign_wts=_strings(a,'war3campaign.wts',text_locale)
+            chapter_member=matches[0];campaign_wts=_strings(a,'war3campaign.wts',text_locale)
+        else:
+            chapter_member=chapter if suffix=='.mpq' else ''
+            campaign_wts=b''
+        if chapter_member:
+            blob=a.read(chapter_member)
             with tempfile.TemporaryDirectory(prefix='war3-r31-quest-') as folder:
                 target=Path(folder)/'chapter.w3x';target.write_bytes(blob)
                 with Archive(target) as m:script,wts,language=_members(m,preferred_language=preferred_language,text_locale=text_locale)
+            if suffix=='.mpq':
+                wts=_normalize_stock_wts(wts)
             wts=_merge_strings(campaign_wts,wts)
         else:script,wts,language=_members(a,preferred_language=preferred_language,text_locale=text_locale)
     if before!=(path.stat().st_size,path.stat().st_mtime_ns):raise RuntimeError('分析期间地图文件已变化，请重新检测')
@@ -155,10 +171,10 @@ def start(api,path='',chapter='',*,classic_map=None):
     def worker():
         try:
             if classic_map:
-                source_path, source_chapter, check = classic_map
+                source_path, source_chapter, check, locate = classic_map
                 if not check():raise ValueError('当前地图已改变，请重新检测')
-                snapshot,_ = _source(source_path, source_chapter)
-                proof = {'classic_check': check}
+                snapshot,_ = _source(source_path, source_chapter, stock_archive=True)
+                proof = {'classic_check': check, 'classic_camera': locate, 'trusted': True}
             elif path:
                 snapshot,chapters=_source(path,chapter)
                 if snapshot is None:
@@ -209,11 +225,17 @@ def status(api):
 def camera(api,index):
     s=_state(api)
     if s['status']!='ready' or type(index) is not int or not 0<=index<len(s['locations']):raise ValueError('无位置')
-    if not (s.get('proof') or {}).get('trusted'):raise ValueError('来源未确认与当前地图一致，暂不能跳转视角')
-    from war3_fullclone_runtime import check_source
-    t=api.app.elephant_trainer()
-    if not check_source(t,s['proof']):raise ValueError('当前地图已改变，请重新检测')
+    proof=s.get('proof') or {}
+    if not proof.get('trusted'):raise ValueError('来源未确认与当前地图一致，暂不能跳转视角')
     p=s['locations'][index]
     if not p.locatable:raise ValueError('无位置')
-    t.fullclone_action(15,x=p.x,y=p.y,expected_epoch=s['proof']['metadata']['epoch'])
+    classic_check=proof.get('classic_check')
+    if classic_check:
+        if api._game_edition!='legacy' or not classic_check():raise ValueError('当前地图已改变，请重新检测')
+        proof['classic_camera'](p.x,p.y)
+    else:
+        from war3_fullclone_runtime import check_source
+        t=api.app.elephant_trainer()
+        if not check_source(t,proof):raise ValueError('当前地图已改变，请重新检测')
+        t.fullclone_action(15,x=p.x,y=p.y,expected_epoch=proof['metadata']['epoch'])
     return dict(success=True,message='本地视角已定位')

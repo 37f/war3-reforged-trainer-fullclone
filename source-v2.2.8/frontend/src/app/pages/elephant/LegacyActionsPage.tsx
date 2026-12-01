@@ -44,7 +44,7 @@ export function LegacyActionsPage() {
   const snapshot = useResources(st => st.snapshot)
   const { options, setOption, ready: optionsReady } = useLegacyShortcutSettings()
   const [feedback, setFeedback] = useState<{ text: string; connectionId?: string } | null>(null)
-  const { count = '1', owner = 'self', formation = 'source', gap = '128', player = '', rawcode: unitId = 'zhyd',
+  const { count = '1', ownerEnabled = '0', owner = 'self', formation = 'source', gap = '128', player = '', rawcode: unitId = 'zhyd',
     itemId = 'ckng', abilityId = 'AOsh', technologyId = 'Rost', armyScope = 'all', freezeBuildings = '0',
     scale = '1.0', level = '1', strength = '', agility = '', intelligence = '', customLevel = '0', customAttributes = '0',
     skillLevel = '1', charges = '1', transferPlayer = '', controlPlayer = '', color = '0', techLevel = '1', xpRate = '1.0',
@@ -83,8 +83,9 @@ export function LegacyActionsPage() {
   const advancedTarget = playing.some(p => p.value === playerTarget) ? playerTarget : ''
   const validAttributes = Object.values(attributes).every(value => integerIn(value, 0, 100000))
   const selectedPlayer = players.some(p => p.value === player) ? player : ''
-  const cloneParams = { owner, player:'0', playerKey:selectedPlayer, count:'1', formation:'source', gap:'128' }
-  const canClone = optionsReady && (owner !== 'player' || !!selectedPlayer)
+  const usePanelOwner = ownerEnabled === '1'
+  const cloneParams = { owner:usePanelOwner ? owner : 'selected', player:'0', playerKey:selectedPlayer, count:'1', formation:'source', gap:'128' }
+  const canClone = optionsReady && (!usePanelOwner || owner !== 'player' || !!selectedPlayer)
   const canMassClone = canClone && integerIn(count, 1, 200) && (formation === 'source' || integerIn(gap, 32, 2048))
   const validScale = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(scale) && Number(scale) >= .01 && Number(scale) <= 10
   const trigger = (id: string, params: Record<string, string>, atMouse: boolean) => {
@@ -102,9 +103,9 @@ export function LegacyActionsPage() {
   const confirm = (id: string, label: string, icon?: IconName) =>
     <HoldToConfirm icon={icon} size="sm" disabled={!connected || busy}
       onConfirm={() => { if (connected && !busy) submit(id, {}) }}>{t(label)}</HoldToConfirm>
-  const ownershipPlayer = (value: string, key: string) =>
+  const ownershipPlayer = (value: string, key: string, disabled = false) =>
     <Select label={t('目标玩家')} value={players.some(p => p.value === value) ? value : ''}
-      options={[{value:'',label:t('选择玩家')}, ...players]} disabled={!optionsReady || !connected}
+      options={[{value:'',label:t('选择玩家')}, ...players]} disabled={disabled || !optionsReady || !connected}
       onChange={e => setOption(key, e.target.value)} />
   const playerParams = advancedTarget ? { playerKey: advancedTarget } : {}
 
@@ -151,7 +152,7 @@ export function LegacyActionsPage() {
     <Group title={t(legacy19 ? '创建与物品' : '召唤与物品')}>
       <div className={styles.params}>
         <TextField label={t('单位 ID')} maxLength={4} value={unitId} disabled={!optionsReady} className={styles.code} onChange={e => setOption('rawcode', e.target.value)} />
-        {tile('spawn_unit','生成单位','summon',{rawcode:unitId,owner,playerKey:owner === 'player' ? selectedPlayer : ''},true,!canClone || !objectId(unitId),true)}
+        {tile('spawn_with_ownership','生成单位','summon',{rawcode:unitId},true,!canClone || !objectId(unitId),true)}
         {tile('clone','复制给自己','take-control',{...cloneParams,owner:'self'},true,false,true)}
         {action('reinforce','在鼠标处生成给自己',{rawcode:unitId},true,!optionsReady || !objectId(unitId))}
       </div>
@@ -213,12 +214,15 @@ export function LegacyActionsPage() {
         <h2>{t('FullClone 扩展')}</h2>
         <fieldset>
           <legend>{t('复制与创建归属')}</legend>
+          <Checkbox label={t('启用面板复制归属（关闭＝作者逻辑）')} checked={usePanelOwner}
+            disabled={!optionsReady} onChange={e => setOption('ownerEnabled', e.target.checked ? '1' : '0')} />
           <Row className={panel.row}>
             {OWNER_MODES.map(([value,label]) => <label key={value}>
-              <input type="radio" name="legacy-owner" checked={owner === value} disabled={!optionsReady} onChange={() => setOption('owner', value)} />{t(label)}
+              <input type="radio" name="legacy-owner" checked={owner === value} disabled={!optionsReady || !usePanelOwner} onChange={() => setOption('owner', value)} />{t(label)}
             </label>)}
-            {ownershipPlayer(selectedPlayer, 'player')}
+            {ownershipPlayer(selectedPlayer, 'player', !usePanelOwner || owner !== 'player')}
           </Row>
+          <p>{t('开关控制复制单位、大量复制和呼叫增援。Ctrl+A 始终给自己；关闭时 Ctrl+B 与大量复制保留源归属。')}</p>
           <Row>
             {action('clone','复制选中单位（Ctrl+B）',cloneParams,true,!canClone)}
             {action('clone','大量复制（Ctrl+N）',{...cloneParams,count,formation,gap},true,!canMassClone,'mass-clone')}

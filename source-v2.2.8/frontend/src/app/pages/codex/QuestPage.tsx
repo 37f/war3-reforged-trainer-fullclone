@@ -80,12 +80,12 @@ export default function QuestPage() {
   const quests: Quest[] = data.rows || []
   const q = quests.find(r => r.key === selected) || quests[0]
   const jump = async (p: Place) => {
-    if (legacy || !p.enabled || !connected || checking || !active || !data.canLocate) return
+    if (!p.enabled || !connected || checking || !active || !data.canLocate) return
     try { const r = await fullclone.camera(p.index); announce(t(r.message)) } catch { /* API reports */ }
   }
   const selectQuest = (r: Quest) => {
     setSelected(r.key)
-    if (!locations) return
+    if (legacy || !locations) return
     const candidates = ['未触发', '状态未确认'].includes(r.state)
       ? r.entries
       : r.conditions.flatMap(c => c.positions)

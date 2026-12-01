@@ -143,6 +143,19 @@ def _logic(op,a,b):
     return Expr('binary',op,(a,b),a.line)
 
 
+def _then(previous, condition):
+    """Attach another condition to the last dispatch phase on the path."""
+    if condition==_TRUE:return previous
+    prefix=[];tail=previous
+    while tail.kind=='binary' and tail.value=='and':
+        prefix.append(tail.args[0]);tail=tail.args[1]
+    if tail.kind!='call' or tail.value!='QueuedTriggerDispatch':
+        return _logic('and',previous,condition)
+    tail=Expr('call',tail.value,(_then(tail.args[0],condition),),tail.line)
+    for earlier in reversed(prefix):tail=_logic('and',earlier,tail)
+    return tail
+
+
 def _sub(e,env):
     if e.kind=='variable' and e.value in env:return env[e.value]
     return Expr(e.kind,e.value,tuple(_sub(a,env) for a in e.args),e.line,e.column)
@@ -405,7 +418,7 @@ class _Analyzer:
                     self.incoming.setdefault(callback.value,[]).append((p,key,True))
                 elif callback.kind!='null':self.issue('计时回调函数无法确定：'+expression(callback))
             relevant=n.startswith('TriggerRegister') or n in ('TriggerAddCondition','TriggerAddAction',
-                'DisableTrigger','EnableTrigger','TriggerExecute','ConditionalTriggerExecute','TriggerExecuteBJ')
+                'DisableTrigger','EnableTrigger',*_TRIGGER_INVOCATIONS)
             if not a or not relevant:continue
             key=self.trigger(a[0])
             if key is None:
@@ -420,9 +433,10 @@ class _Analyzer:
             elif n=='TriggerAddAction' and len(a)>1:
                 t['actions'].append((p,a[1]))
             elif n in ('DisableTrigger','EnableTrigger'):t['gates'].append(p)
-            elif n in ('TriggerExecute','ConditionalTriggerExecute','TriggerExecuteBJ'):
+            elif n in _TRIGGER_INVOCATIONS:
                 check=_TRUE if n=='ConditionalTriggerExecute' else _FALSE
-                if n=='TriggerExecuteBJ':check=a[1] if len(a)>1 else Expr('variable','unknownCheckConditions')
+                if n in ('TriggerExecuteBJ','QueuedTriggerAddBJ'):
+                    check=a[1] if len(a)>1 else Expr('variable','unknownCheckConditions')
                 t['execute'].append((p,check))
         for key,t in self.triggers.items():
             for registration,action in t['actions']:
@@ -468,7 +482,8 @@ class _Analyzer:
             # These atoms are retained, never evaluated. Unknown wrappers get a visible gap.
             if e.value not in _PREDICATES:
                 issues.append('缺少条件函数体或已验证规则：'+str(e.value))
-        if e.kind=='unary' and e.value=='not':e=_neg(e.args[0])
+        if e.kind=='call' and e.value=='QueuedTriggerDispatch' and e.args==(_FALSE,):e=_FALSE
+        elif e.kind=='unary' and e.value=='not':e=_neg(e.args[0])
         elif e.kind=='binary' and e.value in ('and','or'):e=_logic(e.value,*e.args)
         elif e.kind=='binary' and e.value in ('==','!='):
             a,b=e.args
@@ -564,7 +579,15 @@ class _Analyzer:
                     for pg,pe,ev,chain,pp,pi in roots:
                         execution_gate=_logic('or',_neg(check),_logic('and',check,cond))
                         needs_condition=check!=_FALSE
-                        combined=_logic('and',local_guard,_logic('and',pg,_logic('and',execution_gate,registration_guard)))
+                        if execute.call.value=='QueuedTriggerAddBJ':
+                            # Blizzard checks the queued trigger when it reaches the head of
+                            # the queue. Its conditions can observe different state from pg.
+                            dispatch=_logic('and',local_guard,execution_gate)
+                            if dispatch==_FALSE:continue
+                            dispatch=Expr('call','QueuedTriggerDispatch',(dispatch,),execute.call.line)
+                            combined=_then(pg,_logic('and',registration_guard,dispatch))
+                        else:
+                            combined=_then(pg,_logic('and',local_guard,_logic('and',execution_gate,registration_guard)))
                         out.append((combined,env,ev,chain+(cn if needs_condition else ())+(name,),pp+register_proof+(cp if needs_condition else ())+gates+proof,pi+(missing if needs_condition else ())+point.issues+registration_issues))
                 if not t['events'] and not t['execute']:
                     out.append((_logic('and',local_guard,registration_guard),env,(),(name,),register_proof+gates+proof,
@@ -577,7 +600,7 @@ class _Analyzer:
                 newenv={k:_sub(v,binding) for k,v in env.items()};newenv.update(binding)
                 for pg,pe,ev,chain,pp,pi in self.trace(caller,stack=stack+(name,)):
                     newbinding={k:_sub(v,pe) for k,v in newenv.items()}
-                    out.append((_logic('and',_sub(g,pe),pg),newbinding,ev,chain+(name,),pp+proof,pi+point.issues))
+                    out.append((_then(pg,_sub(g,pe)),newbinding,ev,chain+(name,),pp+proof,pi+point.issues))
             if len(out)>MAX_PATHS:
                 self.issue('目标调用路径超过上限，部分路径未展开');return out[:MAX_PATHS]
         return out
@@ -712,10 +735,12 @@ _TEXT_SETTERS={name:(kind,prop) for kind,names in (('Q',('QuestSetTitle','QuestS
 _TEXT_SETTERS.update({name+'BJ':value for name,value in tuple(_TEXT_SETTERS.items())})
 _STATE_SETTERS={'QuestSetCompleted':('Q','completed'),'QuestSetFailed':('Q','failed'),'QuestItemSetCompleted':('I','completed')}
 _STATE_SETTERS.update({name+'BJ':value for name,value in tuple(_STATE_SETTERS.items())})
+_TRIGGER_INVOCATIONS=('TriggerExecute','ConditionalTriggerExecute','TriggerExecuteBJ','QueuedTriggerAddBJ')
 _PREDICATES={'AllowVictoryDefeat','TriggerEvaluate','RegistrationOccurred','UnconfirmedRegistration','IsUnitDeadBJ','IsUnitAliveBJ','IsUnitEnemy','IsUnitAlly',
     'IsQuestCompleted','IsQuestFailed','IsQuestItemCompleted','IsQuestDiscovered','GetTriggerUnit','Player',
     'GetPlayerState','GetUnitTypeId','GetOwningPlayer','GetEnteringUnit','GetDyingUnit','GetKillingUnit',
-    'GetGameDifficulty','GetHeroLevel','GetTriggeringTrigger','GetEventPlayerChatString','GetTriggerPlayer'}
+    'GetGameDifficulty','GetHeroLevel','GetTriggeringTrigger','GetEventPlayerChatString','GetTriggerPlayer',
+    'IsUnitInGroup','CountUnitsInGroup','IsUnitGroupEmptyBJ','BlzGroupGetSize','QueuedTriggerDispatch'}
 
 
 def analyze_quests(snapshot,cancelled=lambda:False):

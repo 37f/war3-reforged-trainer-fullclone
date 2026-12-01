@@ -41,7 +41,7 @@ def start(api):
 def start_classic(api):
     from war3_legacy_map_info import bind_current_map
     from war3_services.map_catalog import scan_map_catalog
-    path, chapter, check = bind_current_map(api._legacy_session())
+    path, chapter, check, _ = bind_current_map(api._legacy_session())
 
     def scan(bound_path, **kwargs):
         if not check():

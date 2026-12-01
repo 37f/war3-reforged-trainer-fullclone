@@ -1,3 +1,6 @@
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -93,6 +96,73 @@ def test_classic_campaign_cache_tracks_the_current_member(monkeypatch):
     second = maps.read_current_map_players(20, 10, first, find_chapter=lambda path: 'Chapter05.w3x')
     assert second[1]['source'] == 'Campaign.w3n::Chapter05.w3x'
     assert parse.call_count == 2
+
+
+def test_classic_player_directory_reads_and_refreshes_builtin_campaign_config(session, tmp_path, monkeypatch):
+    from test_player_directory import w3i
+
+    path = tmp_path / 'War3xLocal.mpq'
+    path.touch()
+    archive = GameSourceFile(str(path), (1, 3), 120, 5, 10)
+    first = r'Maps\FrozenThrone\Campaign\NightElfX01.w3x'
+    second = r'Maps\FrozenThrone\Campaign\NightElfX02.w3x'
+    chapter = [first]
+    opened = []
+
+    class Archive:
+        def __init__(self, source):
+            self.path = Path(source)
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def identify_names(self, names):
+            assert self.path == path
+            return tuple(name for name in names if name in (first, second))
+        def read(self, member, optional=False):
+            if self.path == path:
+                opened.append(member)
+                return member.encode('ascii')
+            opening = self.path.read_bytes().decode('ascii')
+            slots, force = ((0, 2), '看守者部队') if opening == first else ((0, 3), '哨兵部队')
+            if member == 'war3map.w3i':
+                return w3i(25, slots=slots)
+            assert member == 'war3map.wts'
+            return (f'STRING 1\n{{\n战役地图\n}}\n>stray fragment\nSTRING 2\n{{\n看守者\n}}\n'
+                    f'STRING 3\n{{\n{force}\n}}\n').encode('utf8')
+
+    monkeypatch.setattr(maps, 'Archive', Archive)
+    monkeypatch.setattr(maps, 'enumerate_game_files',
+                        lambda pid, *, exact_paths=(): (archive,) if path in exact_paths else ())
+    monkeypatch.setattr(maps, 'inspect_windows_source_file', lambda path, pid: archive)
+    monkeypatch.setattr(maps, '_stock_campaign_member', lambda *_: chapter[0])
+    monkeypatch.setattr('war3_backend.ProcessMemory', lambda _: nullcontext())
+    session.trainer.pid = 20
+    session.trainer.identity = (str(tmp_path / 'Warcraft III.exe'), 10)
+    session.trainer.profile = {'version': '1.29.2.9231'}
+    session.trainer.last = SimpleNamespace(module_base=1000, world=2000)
+    monkeypatch.setattr(session, 'refresh', lambda **_: None)
+
+    loaded = session.current_map_config()
+    assert loaded['map_issue'] == ''
+    config = loaded['map']['config']
+    assert loaded['map']['source'] == f'{path}::{first}'
+    assert config['players'][0]['name'] == '看守者'
+    assert (config['groups'][0]['name'], config['groups'][0]['members']) == ('看守者部队', [0, 2])
+    assert session.current_map_config()['map'] is loaded['map']
+    assert opened == [first]
+    assert session.current_map_config(refresh=True)['map']['config'] == config
+    assert opened == [first, first]
+
+    chapter[0] = second
+    new = session.current_map_config()['map']
+    assert new['source'] == f'{path}::{second}'
+    force = new['config']['groups'][0]
+    assert (force['name'], force['members']) == ('哨兵部队', [0, 3])
+    assert opened == [first, first, second]
+
+    with pytest.raises(ValueError, match='请选择战役或地图文件'):
+        maps.read_map_players(path, second)
 
 
 def test_classic_directory_retries_if_world_changes_during_map_read():

@@ -148,16 +148,17 @@ class LegacyDesktopSession:
         if not self.connected or not self.trainer.identity:
             return dict(map=None, map_issue='请先连接游戏')
         generation = self.generation
-        pid, created = self.trainer.pid, self.trainer.identity[1]
+        pid = self.trainer.pid
+        game_path, created = self.trainer.identity
         last = self.trainer.last
         profile = self.trainer.profile
-        def find_chapter(path):
+        def find_chapter(campaign):
             if last is None or profile.get('version') != '1.29.2.9231':
                 return ''
-            return current_campaign_member(pid, profile, last.module_base, last.world, path)
+            return current_campaign_member(pid, profile, last.module_base, last.world, campaign)
         try:
             cached = None if refresh else self._map_config
-            result = read_current_map_players(pid, created, cached, find_chapter=find_chapter)
+            result = read_current_map_players(pid, created, cached, find_chapter=find_chapter, game_path=game_path)
         except (OSError, SourceUnavailable, ValueError) as error:
             self._map_config = None
             return dict(map=None, map_issue=str(error))

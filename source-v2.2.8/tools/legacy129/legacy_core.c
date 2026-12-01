@@ -45,6 +45,13 @@ int legacy_collect(Packet* p,NativeFns* n){
 }
 int legacy_execute(Packet* p,NativeFns* n){
     int err=legacy_collect(p,n);if(err || p->action==READ)return err;
+    if(p->action==CLASSIC_CAMERA){
+        if(!p->world || p->world!=p->expected_world)return 105;
+        float x=p->requested_x,y=p->requested_y,duration=0.35f;
+        if(!isfinite(x) || !isfinite(y) || fabsf(x)>1e6f || fabsf(y)>1e6f)return 106;
+        n->PanCameraToTimed(&x,&y,&duration);
+        return 0;
+    }
     if(p->action==DIPLOMACY_READ || p->action==DIPLOMACY_SET)return legacy_diplomacy_execute(p,n);
     if(p->action==TEAM_READ || p->action==TEAM_APPLY)return legacy_teams_execute(p,n);
     if(p->action>=CREATE_CATALOG_ITEMS && p->action<=CLASSIC_SPELL_BATCH){

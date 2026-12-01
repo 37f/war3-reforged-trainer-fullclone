@@ -129,6 +129,75 @@ call SetUnitPositionLoc(gg_unit_Boss,udg_Landing)'''))
     assert any(p.source=='teleport' and (p.x,p.y)==(1700,1800) for p in result)
 
 
+def test_queued_completion_keeps_death_event_and_group_area_without_later_cinematic_positions():
+    from war3_quest_text import QuestText
+
+    report=analyze('''globals
+quest q=null
+trigger unitDeath=null
+trigger queuedVictory=null
+trigger finishQuest=null
+group enemyGroup=null
+boolean udg_GameOver=false
+rect gg_rct_EnemyArea=null
+rect gg_rct_VictoryScene=null
+camerasetup gg_cam_Victory=null
+unit udg_Maiev=null
+endglobals
+function FillGroup takes nothing returns nothing
+ call GroupAddUnitSimple(GetEnumUnit(),enemyGroup)
+endfunction
+function DeathCondition takes nothing returns boolean
+ return IsUnitInGroup(GetDyingUnit(),enemyGroup) and not udg_GameOver
+endfunction
+function DeathAction takes nothing returns nothing
+ call GroupRemoveUnitSimple(GetDyingUnit(),enemyGroup)
+ if CountUnitsInGroup(enemyGroup)<=0 then
+  set udg_GameOver=true
+  call SetUnitInvulnerable(udg_Maiev,true)
+  call QueuedTriggerAddBJ(queuedVictory,true)
+ endif
+endfunction
+function VictoryScene takes nothing returns nothing
+ call ConditionalTriggerExecute(finishQuest)
+ call CameraSetupApplyForceDuration(gg_cam_Victory,true,0)
+ call SetUnitPositionLoc(udg_Maiev,GetRectCenter(gg_rct_VictoryScene))
+endfunction
+function FinishCondition takes nothing returns boolean
+ return udg_GameOver
+endfunction
+function MarkFinished takes nothing returns nothing
+ call QuestSetCompletedBJ(q,true)
+endfunction
+function main takes nothing returns nothing
+ set q=CreateQuest()
+ set enemyGroup=CreateGroup()
+ set gg_rct_EnemyArea=Rect(100,200,300,400)
+ set gg_rct_VictoryScene=Rect(500,600,900,1000)
+ set gg_cam_Victory=CreateCameraSetup()
+ call CameraSetupSetDestPosition(gg_cam_Victory,700,800,0)
+ call ForGroupBJ(GetUnitsInRectOfPlayer(gg_rct_EnemyArea,Player(3)),function FillGroup)
+ set unitDeath=CreateTrigger()
+ set queuedVictory=CreateTrigger()
+ set finishQuest=CreateTrigger()
+ call TriggerRegisterPlayerUnitEventSimple(unitDeath,Player(3),EVENT_PLAYER_UNIT_DEATH)
+ call TriggerAddCondition(unitDeath,Condition(function DeathCondition))
+ call TriggerAddAction(unitDeath,function DeathAction)
+ call TriggerAddAction(queuedVictory,function VictoryScene)
+ call TriggerAddCondition(finishQuest,Condition(function FinishCondition))
+ call TriggerAddAction(finishQuest,function MarkFinished)
+endfunction''')
+    rule,=report.quests[0].completed
+    path,=rule.paths
+    assert 'EVENT_PLAYER_UNIT_DEATH' in path.events[0] and not path.issues
+    assert 'not udg_GameOver' in path.guard and 'QueuedTriggerDispatch(udg_GameOver)' in path.guard
+    text='\n'.join(QuestText(report).rule(rule))
+    assert '玩家 4 的单位死亡时' in text and '已清空' in text and '尚未确认' not in text
+    assert '轮到排队触发器执行时还需满足（关卡结束标记为真）' in text
+    location,=QuestLocations(report).rule(rule)
+    assert location.name=='gg_rct_EnemyArea' and location.source=='group-region' and (location.x,location.y)==(200,300)
+
+
 def test_explicit_timer_callback_links_its_spawn_action_but_pure_timer_has_no_place():
     assert not places(task())
     script=task(globals_='timer udg_T=null',setup='call StartTimed()',extra='''

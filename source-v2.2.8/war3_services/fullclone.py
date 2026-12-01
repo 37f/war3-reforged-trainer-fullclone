@@ -73,10 +73,10 @@ class FullCloneService:
             return self._execute(*args)
 
     def fullclone_extra(self,action,**options):
-        from war3_fullclone_extra_protocol import SIGNATURES,REQUIRED,build_work,decode_work
+        from war3_fullclone_extra_protocol import REQUIRED,action_signature,build_work,decode_work
         if action not in REQUIRED:raise ValueError('未知R35操作')
         expected_epoch=options.pop('expected_epoch',None)
-        names=tuple(dict.fromkeys([n for n,_ in SELECTION]+[SIGNATURES[i][0] for i in REQUIRED[action]]))
+        names=tuple(dict.fromkeys([n for n,_ in SELECTION]+[action_signature(action,i)[0] for i in REQUIRED[action]]))
         def build(entries,tls):
             with self.memory_factory(self.pid) as memory:
                 registry,_,_=self.session.prepare(memory)

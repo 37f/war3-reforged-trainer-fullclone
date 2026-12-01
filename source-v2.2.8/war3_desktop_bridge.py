@@ -246,6 +246,8 @@ class DesktopBridgeApi:
         if ((key!='resource_delta' and key not in self._legacy_shortcut_options)
                 or not isinstance(value,str) or len(value)>limit):
             raise ValueError('经典版快捷键参数无效')
+        if (key=='ownerEnabled' and value not in ('0','1')) or (key=='owner' and value not in ('self','selected','player')):
+            raise ValueError('归属参数无效')
         if key=='resource_delta':self.port.value('resource_delta').set(value)
         else:self._legacy_shortcut_options[key]=value
         return dict(success=True)
@@ -304,16 +306,11 @@ class DesktopBridgeApi:
             action, params=action_params(action, options)
             if action in ('clone_self','clone','mass_clone'):
                 mass=action=='mass_clone'
-                owner='self' if action=='clone_self' else options['owner']
-                player='0'
-                if owner=='player':
-                    session.refresh()
-                    player=next((str(row['slot']) for row in session.data['players']
-                                 if session.resource_key(row['slot'])==options['player']),'')
-                    if not player:
-                        raise ValueError('请在大象面板重新选择目标玩家')
-                params=dict(owner=owner,player=player,count=options['count'] if mass else '1',
+                owner='self' if action=='clone_self' else options['owner'] if options['ownerEnabled']=='1' else 'selected'
+                params=dict(owner=owner,player='0',count=options['count'] if mass else '1',
                             formation=options['formation'] if mass else 'source',gap=options['gap'] if mass else '128')
+                if owner=='player':
+                    params['playerKey']=options['player']
                 action='clone'
             elif action=='replace':
                 params=dict(rawcode=options['rawcode'].strip())
@@ -416,7 +413,11 @@ class DesktopBridgeApi:
             raise ValueError('请先切换到经典版游戏')
         if connection_id is not None and connection_id != self.get_system_status()['connectionId']:
             raise ValueError('当前地图或连接已变化，请重新读取')
-        result = self._legacy_session().action(name, params or {})
+        params = params or {}
+        if name == 'spawn_with_ownership':
+            from war3_legacy_shortcuts import spawn_action
+            name, params = spawn_action(params.get('rawcode',''), self._legacy_shortcut_options)
+        result = self._legacy_session().action(name, params)
         if name in ('ally_health_lock','rapid_build'):
             self._schedule_legacy_repeat()
         return result
@@ -1596,7 +1597,14 @@ class DesktopBridgeApi:
         from war3_fullclone_quests import start
         if self._game_edition=='legacy' and not path:
             from war3_legacy_map_info import bind_current_map
-            return start(self, classic_map=bind_current_map(self._legacy_session()))
+            session = self._legacy_session()
+            source_path, source_chapter, check, world = bind_current_map(session, stock_campaign=True)
+            trainer = session.trainer
+
+            def locate(x,y):
+                trainer.pan_camera(x,y,expected_world=world)
+
+            return start(self, classic_map=(source_path, source_chapter, check, locate))
         return start(self,path,chapter)
 
     def fullclone_quest_status(self):

@@ -8,6 +8,8 @@ FullClone is an unofficial extension of the [original Warcraft III: Reforged Tra
 
 Based on the original v2.2.8 trainer, this release detects Classic 1.29.2.9231 and Reforged 3.0+ automatically. Classic gains an opt-in Ctrl+Shift+K shortcut for killing selected units. Current-map and quest inspection, team monitor preferences, and the author's random equipment slot option are included.
 
+The December 2, 2026 update adds quest-region camera navigation in Classic and fixes stock campaign detection, long-distance clone placement, and several spell shortcuts.
+
 - [Release and downloads](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.8-fullclone-r37)
 - [Windows x64 executable](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37.exe) · [Complete source ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37-source.zip)
 - [Browse source](source-v2.2.8/) · [Release notes in Chinese](releases/v2.2.8-R37/R37_CHANGELOG_ZH.md) · [SHA-256 checksums](releases/v2.2.8-R37/SHA256SUMS-R37.txt)

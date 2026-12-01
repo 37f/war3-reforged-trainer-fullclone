@@ -9,6 +9,8 @@ static HANDLE mapping=0;static Packet* shared=0;static uint32_t cookie=0;static 
 static NativeFns n;
 static HWND request_window;
 static uintptr_t (__cdecl *resolve_unit)(uint32_t);
+static unsigned char (__cdecl *game_reports_vulnerable)(uint32_t);
+static int (__attribute__((thiscall)) *check_stock_target_order)(uintptr_t,int,int,int,uintptr_t);
 static uintptr_t (__attribute__((thiscall)) *decode_link)(void*);
 static int (__attribute__((thiscall)) *cursor_ray)(uintptr_t,float*,int);
 static void (__attribute__((thiscall)) *relocate_unit)(uintptr_t,float*,float*,int,int,int,int,int,int,int,int);
@@ -17,6 +19,26 @@ static void (__cdecl *enumerate_item_widgets)(float*,int,int,int,int,int (__cdec
 static uint32_t (__cdecl *item_widget_class)(void);
 static uintptr_t (__attribute__((thiscall)) *game_handle_manager)(uintptr_t);
 static uint32_t (__attribute__((thiscall)) *item_widget_handle)(uintptr_t,uintptr_t,int);
+
+static int can_set_simulation_rate(const Packet* p){
+    /* The registered SetGameSpeed native uses the same match-mode flag. */
+    uintptr_t settings=*(const uintptr_t*)((uintptr_t)p->world+0x30);
+    return settings && !(*(const uint32_t*)(settings+0x38)&0x4000u);
+}
+
+static unsigned char __cdecl is_unit_invulnerable(uint32_t unit){
+    /* On 1.29.2.9231 the registered BlzIsUnitInvulnerable returns the
+     * inverse of the flag changed by SetUnitInvulnerable. */
+    return !resolve_unit(unit) || !game_reports_vulnerable(unit);
+}
+
+static int stock_target_order_status(uint32_t caster,int order,uint32_t target){
+    uintptr_t source=resolve_unit(caster),destination=resolve_unit(target);
+    if(!source || !destination)return -1;
+    const uintptr_t* table=*(const uintptr_t**)source;
+    int (__attribute__((thiscall)) *get_native_owner)(uintptr_t)=(void*)table[0x64/sizeof(uintptr_t)];
+    return check_stock_target_order(source,order,get_native_owner(source),0,destination);
+}
 
 typedef struct {
     uintptr_t manager;
@@ -125,10 +147,13 @@ static int bind_native(uintptr_t base){
     BIND(IsUnitPaused);BIND(PauseUnit);BIND(IsItemInvulnerable);BIND(SetItemInvulnerable);BIND(IsItemPawnable);BIND(SetItemPawnable);
     BIND(BlzSetUnitMaxHP);BIND(BlzSetUnitMaxMana);BIND(IsSuspendedXP);BIND(SuspendHeroXP);
     BIND(SetUnitPosition);BIND(GetCameraTargetPositionX);BIND(GetCameraTargetPositionY);BIND(GroupEnumUnitsOfPlayer);BIND(IsUnitHidden);BIND(ResolveUnit);
+    BIND(PanCameraToTimed);
     BIND(SetUnitX);BIND(SetUnitY);cursor_ray=(void*)addresses[FN_CursorRay];n.ReadMouseWorld=read_mouse_world;
     relocate_unit=(void*)addresses[FN_RelocateUnit];n.PlaceBuilding=place_building;
     resolve_unit=n.ResolveUnit;decode_link=(void*)addresses[FN_DecodeAbilityLink];n.ReadAbilities=read_abilities;
-    BIND(SetUnitExploded);BIND(KillUnit);BIND(SetUnitInvulnerable);BIND(BlzIsUnitInvulnerable);BIND(UnitResetCooldown);
+    BIND(SetUnitExploded);BIND(KillUnit);BIND(SetUnitInvulnerable);BIND(UnitResetCooldown);
+    game_reports_vulnerable=(void*)addresses[FN_BlzIsUnitInvulnerable];
+    n.BlzIsUnitInvulnerable=is_unit_invulnerable;
     BIND(FogEnable);BIND(FogMaskEnable);BIND(IsFogEnabled);BIND(IsFogMaskEnabled);
     BIND(UnitInventorySize);BIND(UnitAddItemById);BIND(IsItemOwned);
     BIND(UnitRemoveAbility);BIND(SetUnitScale);BIND(GetPlayerAlliance);BIND(SetPlayerAlliance);
@@ -147,9 +172,11 @@ static int bind_native(uintptr_t base){
     item_widget_handle=(void*)addresses[FN_ItemWidgetHandle];
     n.ReadGroundItems=read_ground_items;
     BIND(BlzGetUnitAbilityCooldownRemaining);BIND(BlzEndUnitAbilityCooldown);
-    BIND(ConvertGameSpeed);BIND(GetGameSpeed);BIND(SetGameSpeed);
+    BIND(GetSimulationRate);BIND(SetSimulationRate);n.CanSetSimulationRate=can_set_simulation_rate;
     BIND(UnitSetConstructionProgress);BIND(UnitSetUpgradeProgress);
     BIND(IsUnitEnemy);BIND(SetUnitAcquireRange);BIND(IssueImmediateOrderById);BIND(IssueTargetOrderById);
+    check_stock_target_order=(void*)addresses[FN_CheckStockTargetOrder];
+    n.StockTargetOrderStatus=stock_target_order_status;
     return 0;
 }
 static uint32_t __cdecl execute_guarded(void* arg){

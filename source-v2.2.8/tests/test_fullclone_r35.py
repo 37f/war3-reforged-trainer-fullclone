@@ -13,7 +13,8 @@ def world():
     w=World();w.selected=[1002];w.objects={};w.items={};w.bags={};w.abilities={};w.nextitem=5000
     def bind(name,result,args,fn):
         cb=c.CFUNCTYPE(result,*args)(fn);w.callbacks.append(cb)
-        w.entries[name]=NS(name=name,signature=dict(p.SIGNATURES)[name],handler=c.cast(cb,c.c_void_p).value)
+        signatures=dict((*p.SIGNATURES,*p.STOCK_EFFECT_NATIVES.values()))
+        w.entries[name]=NS(name=name,signature=signatures[name],handler=c.cast(cb,c.c_void_p).value)
     w.extra_bind=bind
     def resolve(u):
         if u not in w.units:return 0
@@ -64,6 +65,31 @@ def host(w,dll):
     engine=NS(session=NS(epoch=1,closed=False,lock=threading.RLock(),cache={}))
     engine.fullclone_extra=lambda action,**kw:run(w,dll,action,**kw)
     return NS(_engine_instance_24268=lambda:engine,fullclone_owner=lambda:dict(owner=w.units[w.selected[0]]['owner']) if w.selected else None),engine
+
+
+def test_stock_effect_orders_and_real_buff_readback(dll):
+    w=world()
+    bind=w.extra_bind
+    bind('IsUnitEnemy',B,(U,U),lambda u,player:w.units[u]['owner']!=player)
+    bind('GetPlayerSlotState',U,(U,),lambda _:1)
+    bind('ConvertPlayerSlotState',U,(I,),lambda state:state)
+    bind('UnitApplyTimedLife',V,(U,c.c_uint32,F),lambda *args:None)
+    bind('SetUnitInvulnerable',V,(U,I),lambda *args:None)
+    orders=[]
+    def issue_target(caster,order,target):
+        orders.append((caster,order,target,w.abilities.get((caster,int.from_bytes(b'Aloc','big')))))
+        return 1
+    bind('IssueTargetOrderById',B,(U,c.c_uint32,U),issue_target)
+    result=run(w,dll,7,flag=0)
+    assert orders==[(1100,852066,1002,1),(1100,852101,1002,1),(1100,852186,1002,1)]
+    assert result['changed']==3
+    rows=[{key:row[key] for key in ('unit','full','owner','rawcode','desired')} for row in result['rows']]
+    assert run(w,dll,8,rows=rows)['changed']==0
+
+    w.abilities[(1002,int.from_bytes(b'Binf','big'))]=1
+    assert run(w,dll,8,rows=rows)['changed']==1
+    w.units[1002]['owner']=1
+    assert run(w,dll,8,rows=rows)['changed']==0
 
 @pytest.mark.parametrize('scope,building,expected',[(0,0,[1003]),(0,1,[1002,1003]),(1,1,[1003]),(2,1,[1002])])
 def test_freeze_snapshot_scope_buildings_and_player(dll,scope,building,expected):

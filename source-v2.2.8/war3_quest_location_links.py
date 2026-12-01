@@ -7,7 +7,7 @@ from dataclasses import replace
 import time
 
 from war3_quest_locations import QuestLocation
-from war3_quest_analysis import expression
+from war3_quest_analysis import _STATE_SETTERS, expression
 
 MAX_RESULTS=256
 MAX_FRAMES=512
@@ -25,6 +25,7 @@ def walk(e):
 class QuestLocationLinks:
     def __init__(self,owner):
         self.o=owner;self.program=owner.program;self.by_fn={};self.sources={};self.camera_points={};self.truncated_sources=set()
+        self.group_regions={}
         self.callback_events={};self.timer_callbacks={};self.timer_starts={};self.deadline=time.monotonic()+20;self.building=True
         for row in owner.calls:self.by_fn.setdefault(row[1],[]).append(row)
         self.frames=[]
@@ -49,6 +50,7 @@ class QuestLocationLinks:
         for key,fn in callbacks:self.callback_events.setdefault(fn,[]).extend(registrations.get(key,()))
         for frame in self.frames:
             self.check()
+            self.record_group_regions(frame)
             for place in self.action_sources(frame):
                 if place.rawcode and place.kind in ('item','unit','destructable'):
                     key=(place.kind,place.rawcode);rows=self.sources.setdefault(key,[])
@@ -69,7 +71,8 @@ class QuestLocationLinks:
         if fn in stack or len(stack)>=12:return []
         result=[];root=root or fn
         for call,context,line,branches in self.by_fn.get(fn,()):
-            if scopes and fn in scopes and not any(self.compatible(branches,b) for b in scopes[fn]):continue
+            if scopes and fn in scopes and not any(
+                    line<=end and self.compatible(branches,b) for end,b in scopes[fn]):continue
             self.check();call=self.o.freeze(call,context,line,env)
             result.append((call,context,line,branches,root))
             target=self.program.functions.get(call.value)
@@ -78,6 +81,26 @@ class QuestLocationLinks:
                 result.extend(self.function_frames(target.name,binding,root,stack+(fn,),for_index,scopes))
             if len(result)>=MAX_FRAMES:return result[:MAX_FRAMES]
         return result
+
+    def record_group_regions(self,frame):
+        call,fn,line,_branches,_root=frame
+        if (call.value not in ('ForGroup','ForGroupBJ') or call.value in self.program.functions
+                or len(call.args)!=2):
+            return
+        source,callback=call.args
+        if (source.kind!='call' or source.value not in ('GetUnitsInRectAll','GetUnitsInRectMatching','GetUnitsInRectOfPlayer')
+                or source.value in self.program.functions or not source.args or callback.kind!='function_ref'):
+            return
+        for add,context,_at,_branches in self.by_fn.get(callback.value,()):
+            if add.value not in ('GroupAddUnit','GroupAddUnitSimple') or add.value in self.program.functions or len(add.args)!=2:
+                continue
+            group,unit=add.args if add.value=='GroupAddUnit' else add.args[::-1]
+            if (group.kind!='variable' or self.o.types.get(group.value)!='group' or group.value in self.o.locals.get(context,())
+                    or unit.kind!='call' or unit.value!='GetEnumUnit' or unit.args or unit.value in self.program.functions):
+                continue
+            places=self.group_regions.setdefault(group.value,[])
+            for place in self.where(source.args[0],fn,line,source='group-region'):
+                if place not in places and len(places)<MAX_SOURCES:places.append(place)
 
     def xy(self,values,fn='',line=10**9):
         xy=tuple(self.o._resolve(v,fn,line) for v in values)
@@ -216,6 +239,10 @@ class QuestLocationLinks:
                 radius=self.o._resolve(node.args[2],fn,line)
                 note=f'触发范围半径 {radius:g}' if isinstance(radius,(int,float)) else '触发范围半径未确认'
                 result.extend(replace(p,via=note) for p in self.where(node.args[1],fn,line))
+            if (node.kind=='call' and node.value in ('IsUnitInGroup','CountUnitsInGroup','IsUnitGroupEmptyBJ','BlzGroupGetSize')
+                    and node.value not in self.program.functions and node.args):
+                group=node.args[-1]
+                if group.kind=='variable':result.extend(self.group_regions.get(group.value,()))
         for kind,code in self.type_refs(e):
             places=self.sources.get((kind,code),())
             result.extend(replace(p,source='candidate' if p.source in ('initial','spawn') and kind!='item' else p.source,
@@ -242,7 +269,8 @@ class QuestLocationLinks:
                     timed.extend(self.timer_starts.get(self.key(e.args[1],''),()))
             for proof in p.evidence:
                 if proof.role in ('调用','条件表达式'):
-                    anchors.setdefault(proof.function,[]).append(self.o.blocks.get((proof.function,proof.line),()))
+                    block=self.o.blocks.get((proof.function,proof.line),())
+                    anchors.setdefault(proof.function,[]).append((proof.line,block))
                 if proof.role in ('动作注册','条件注册','历史动作注册'):
                     try:registration=self.o.reader.parse(proof.source.removeprefix('call '))
                     except ValueError:continue
@@ -250,24 +278,23 @@ class QuestLocationLinks:
                 if proof.role=='调用':
                     try:site=self.o.reader.parse(proof.source.removeprefix('call '))
                     except ValueError:continue
-                    if site.kind=='call' and site.value in ('QuestSetCompleted','QuestSetFailed','QuestItemSetCompleted','CustomVictoryBJ','CustomDefeatBJ','RemovePlayer'):
+                    if site.kind=='call' and (site.value in _STATE_SETTERS or site.value in ('CustomVictoryBJ','CustomDefeatBJ','RemovePlayer')):
                         roots.add(proof.function)
             for fn in p.callers:timed.extend(self.timer_callbacks.get(fn,()))
             for fn,line,branches in timed:
-                if fn not in ('main','config'):anchors.setdefault(fn,[]).append(branches);roots.add(fn)
+                if fn not in ('main','config'):anchors.setdefault(fn,[]).append((line,branches));roots.add(fn)
             covered=set()
             ordered=sorted(anchors.items(),key=lambda row:bool(self.program.functions.get(row[0]) and self.program.functions[row[0]].params))
             for fn,contexts in ordered:
                 if fn not in self.program.functions or fn not in roots:continue
                 if self.program.functions[fn].params and fn in covered:continue
                 # Never sweep the entire initialization function for a quest.
-                contexts=[c for c in contexts if c] if fn in ('main','config') else contexts
+                contexts=[c for c in contexts if c[1]] if fn in ('main','config') else contexts
                 if not contexts:continue
-                frames=self.function_frames(fn,scopes=anchors);covered.update(frame[1] for frame in frames)
+                frames=self.function_frames(fn,scopes={**anchors,fn:contexts});covered.update(frame[1] for frame in frames)
                 for frame in frames:
                     call,context,line,branches,root=frame
-                    if context==fn and not any(self.compatible(branches,anchor) for anchor in contexts):continue
-                    result.extend(self.references(call,context,line))
+                    result.extend(p for p in self.references(call,context,line) if p.locatable)
                     result.extend(self.action_sources(frame))
             # Counter provenance can retain regions/targets that were expanded
             # out of the final counter expression. Read only those proof lines.

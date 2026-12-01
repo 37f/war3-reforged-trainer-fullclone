@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 from threading import RLock
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -85,21 +85,30 @@ def check_route(options=None):
 
 
 def test_copy_to_self_ignores_panel_settings():
-    api, session = check_route({'owner':'player', 'player':'legacy:2:4', 'count':'12', 'formation':'ring'})
+    api, session = check_route({'ownerEnabled':'1', 'owner':'player', 'player':'legacy:2:4', 'count':'12', 'formation':'ring'})
     DesktopBridgeApi._run_legacy_shortcut(api, session, 'clone_self')
     session.action.assert_called_once_with('clone', dict(owner='self', player='0', count='1', formation='source', gap='128'))
     session.refresh.assert_not_called()
     api.port.publish_unit_read.assert_called_once_with({'unitTypeId': 'opeo'}, [])
 
 
-def test_mass_copy_rejects_player_from_an_old_map():
-    api, session = check_route({'owner':'player', 'player':'legacy:2:4', 'count':'12', 'formation':'ring'})
-    with pytest.raises(ValueError, match='重新选择目标玩家'):
-        DesktopBridgeApi._run_legacy_shortcut(api, session, 'mass_clone')
-    session.action.assert_not_called()
-    api._legacy_shortcut_options['player'] = 'legacy:3:4'
+def test_mass_copy_shares_the_panels_map_bound_player_key():
+    api, session = check_route({'ownerEnabled':'1', 'owner':'player', 'player':'legacy:3:4', 'count':'12', 'formation':'ring'})
     DesktopBridgeApi._run_legacy_shortcut(api, session, 'mass_clone')
-    session.action.assert_called_once_with('clone', dict(owner='player', player='4', count='12', formation='ring', gap='128'))
+    session.action.assert_called_once_with('clone', dict(owner='player', player='0', playerKey='legacy:3:4',
+                                                         count='12', formation='ring', gap='128'))
+    session.refresh.assert_not_called()
+
+
+def test_classic_ownership_off_uses_original_owners_and_on_routes_reinforcement():
+    api, session = check_route({'owner':'player', 'player':'legacy:3:4', 'rawcode':'hfoo'})
+    DesktopBridgeApi._run_legacy_shortcut(api, session, 'clone')
+    session.action.assert_called_once_with('clone', dict(owner='selected', player='0', count='1',
+                                                         formation='source', gap='128'))
+    session.action.reset_mock()
+    api._legacy_shortcut_options['ownerEnabled'] = '1'
+    DesktopBridgeApi._run_legacy_shortcut(api, session, 'call_reinforcements')
+    session.action.assert_called_once_with('spawn_unit', dict(rawcode='hfoo', owner='player', playerKey='legacy:3:4'))
 
 
 def test_add_resources_rejects_changed_group():
@@ -210,13 +219,28 @@ def test_classic_spell_edges_keep_separate_native_modes():
     from war3_legacy_backend import CLASSIC_SPELLS, CLASSIC_SPELL_BATCH, LegacyTrainer
 
     trainer = LegacyTrainer.__new__(LegacyTrainer)
-    trainer._selected_action = Mock()
+    trainer.lock = RLock()
+    trainer._selected_action = Mock(return_value={'spell_checks':[],'warnings':0})
     for index, name in enumerate(CLASSIC_SPELLS):
         trainer.pending_action(name, expected_world=13, value=5)
         extra = {'b':5} if name == 'fullscreen_auto' else {}
         trainer._selected_action.assert_called_with(CLASSIC_SPELL_BATCH, kind=index, expected_world=13, **extra)
     with pytest.raises(ValueError):
         trainer.pending_action('fullscreen_auto', expected_world=13, value=25)
+
+
+def test_classic_buff_applies_magic_shell_after_other_buffs():
+    from war3_legacy_backend import LegacyTrainer
+
+    trainer=LegacyTrainer.__new__(LegacyTrainer)
+    trainer.lock=RLock()
+    inner_fire=[0]*9+[int.from_bytes(b'Binf','big')]
+    magic_shell=[0]*9+[int.from_bytes(b'Bams','big')]
+    trainer._selected_action=Mock(return_value={'spell_checks':magic_shell+inner_fire})
+    trainer._confirm_classic_casts=Mock(return_value=({'applied':1},1,1))
+    result=trainer.pending_action('all_buffs',expected_world=13)
+    assert trainer._confirm_classic_casts.call_args_list==[call(0,inner_fire),call(0,magic_shell)]
+    assert result['applied']==2
 
 
 def test_continuous_classic_actions_stop_when_the_native_world_no_longer_matches(monkeypatch):

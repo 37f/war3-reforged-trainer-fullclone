@@ -340,7 +340,7 @@ def is_read_query(kind, request):
     """Classify only fixed production queries, never trust a caller's label."""
     if kind=='fullclone_local_ai':return request.get('owner')==0 or request.get('inspect') is True
     if kind=='hero_skill_bound':return request.get('action')==0
-    if kind=='fullclone_extra':return request.get('action')==1
+    if kind=='fullclone_extra':return request.get('action') in (1,8)
     if kind=='fullclone_status':return True
     if kind=='fullclone_items':return request.get('preview') is True
     if kind=='fullclone':return request.get('action') in (0,8) or request.get('action')==10 and request.get('value')==-1

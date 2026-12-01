@@ -1,3 +1,4 @@
+#include <math.h>
 #include "legacy_protocol.h"
 
 enum { MAX_LOCAL_UNITS=4096, UNIT_TYPE_DEAD=1, UNIT_TYPE_STRUCTURE=2 };
@@ -22,7 +23,26 @@ int legacy_batch_unit_live(NativeFns* n,LegacyBatchUnit id){
     return isfinite(hp) && hp>0.405f;
 }
 
-int legacy_collect_owner_units(NativeFns* n,uint32_t owner,LegacyBatchUnit* units,unsigned capacity,unsigned* count){
+int legacy_batch_unit_removed(NativeFns* n,uint32_t unit,uint32_t player){
+    /* Legacy can retain the native handle while the unit is absent from the world. */
+    if(!n->ResolveUnit(unit))return 1;
+    uint32_t owner=n->GetOwningPlayer(unit);
+    if(owner && owner!=player)return 0;
+    uint32_t group=n->CreateGroup();
+    if(!group)return 0;
+    n->GroupEnumUnitsOfPlayer(group,player,0);
+    int removed=0;
+    for(unsigned i=0;i<8192;i++){
+        uint32_t member=n->FirstOfGroup(group);
+        if(!member){removed=1;break;}
+        if(member==unit)break;
+        n->GroupRemoveUnit(group,member);
+    }
+    n->DestroyGroup(group);
+    return removed;
+}
+
+int legacy_collect_owner_units(NativeFns* n,uint32_t owner,LegacyBatchUnit* units,unsigned capacity,unsigned* count,uint32_t* scanned){
     uint32_t group=n->CreateGroup();
     if(!group)return 104;
     n->GroupEnumUnitsOfPlayer(group,owner,0);
@@ -39,13 +59,14 @@ int legacy_collect_owner_units(NativeFns* n,uint32_t owner,LegacyBatchUnit* unit
         units[(*count)++]=id;
     }
     n->DestroyGroup(group);
+    if(scanned)*scanned+=seen;
     return error;
 }
 
 static int update_local_units(Packet* p,NativeFns* n,uint32_t owner){
     LegacyBatchUnit units[MAX_LOCAL_UNITS];
     unsigned count=0;
-    int error=legacy_collect_owner_units(n,owner,units,MAX_LOCAL_UNITS,&count);
+    int error=legacy_collect_owner_units(n,owner,units,MAX_LOCAL_UNITS,&count,NULL);
     if(error)return error;
     for(unsigned i=0;i<count;i++){
         LegacyBatchUnit id=units[i];
@@ -143,31 +164,36 @@ static int remove_hero_abilities(Packet* p,NativeFns* n){
     return 0;
 }
 
-static struct {uint32_t nonce,world,original,applied;int active;} speed;
+static struct {uint32_t nonce,world;float original;int active;} speed;
 
 static int change_speed(Packet* p,NativeFns* n){
-    if(p->a!=3 && p->a!=4)return 106;
+    if(p->kind && p->kind<1000)return 106;
     if(speed.nonce!=p->nonce || speed.world!=p->world){
         speed.nonce=p->nonce;speed.world=p->world;speed.active=0;
     }
-    uint32_t current=n->GetGameSpeed(),wanted=n->ConvertGameSpeed(p->a);
-    int level=-1;
-    for(int i=0;i<5;i++)if(n->ConvertGameSpeed(i)==current){level=i;break;}
-    if(level<0)return SPEED_READBACK_FAILED;
-    if(speed.active){
-        // Keep a speed the player changed separately while the toggle was on.
-        if(current!=speed.applied){speed.active=0;p->warnings=3;return 0;}
-        wanted=speed.original;
-    }else if(current==wanted){p->warnings=2;return 0;}
-    n->SetGameSpeed(wanted);
-    uint32_t after=n->GetGameSpeed();
+    if(!p->kind && !speed.active){p->warnings=2;return 0;}
+    if(!n->CanSetSimulationRate(p))return 164;
+    float current=n->GetSimulationRate();
+    if(!isfinite(current) || current<=0.f)return SPEED_READBACK_FAILED;
+    float wanted=speed.active?speed.original:current*((float)p->kind/1000.f);
+    if(!isfinite(wanted) || wanted<=0.f)return 106;
+    p->requested_x=current;
+    p->actual_x=current;
+    if(current==wanted){
+        p->warnings=speed.active?1:2;
+        speed.active=0;
+        return 0;
+    }
+    n->SetSimulationRate(wanted);
+    float after=n->GetSimulationRate();
     if(after!=wanted){
         if(after!=current)++p->applied;
         return SPEED_READBACK_FAILED;
     }
+    p->actual_x=after;
     ++p->applied;
     if(speed.active){speed.active=0;p->warnings=1;}
-    else{speed.original=current;speed.applied=after;speed.active=1;}
+    else{speed.original=current;speed.active=1;}
     return 0;
 }
 

@@ -1,8 +1,9 @@
 #include "legacy_protocol.h"
+#include "../war3_bridge_stock_effects.h"
 
 enum { MAX_GROUND_ITEMS=4096, MAX_SUPPLIES=32, MAX_FILTER_IDS=32, MAX_CHARGES=1000000000 };
 enum { NO_PACK_SPACE=154, WRONG_PACK_ITEM=155, CAST_REJECTED=156, TOO_MANY_ITEMS=157,
-       PACK_ITEM_CREATE_FAILED=158, PACK_STAGE_UNCONFIRMED=159 };
+       PACK_ITEM_CREATE_FAILED=158, PACK_STAGE_UNCONFIRMED=159, CAST_LOCUST_UNAVAILABLE=165 };
 #define RAW(a,b,c,d) (((uint32_t)(a)<<24)|((uint32_t)(b)<<16)|((uint32_t)(c)<<8)|(uint32_t)(d))
 
 typedef struct {
@@ -120,22 +121,31 @@ static int point_spell(Packet* p,NativeFns* n){
     uint32_t unit=new_unit(p,n,player,carrier);
     if(!unit)return 121;
     ++p->applied;
-    uintptr_t object=n->ResolveUnit(unit);
-    if(!object || n->GetUnitTypeId(unit)!=carrier || n->GetOwningPlayer(unit)!=player)return 122;
+    LegacyBatchUnit caster={unit,player,carrier,n->ResolveUnit(unit)};
+    if(!legacy_batch_unit_same(n,caster))return 122;
     n->SetUnitPathing(unit,0);
     n->SetUnitVertexColor(unit,255,255,255,0);
     n->SetUnitUseFood(unit,0);
     n->SetUnitInvulnerable(unit,1);
+    /* Keep the caster alive for the channel while keeping its timed life off the UI. */
+    float lifetime=22.f;
+    n->UnitApplyTimedLife(unit,RAW('B','T','L','F'),&lifetime);
+    if(!legacy_batch_unit_same(n,caster))return 122;
+    if(!n->UnitAddAbility(unit,STOCK_CASTER_LOCUST) && !n->GetUnitAbilityLevel(unit,STOCK_CASTER_LOCUST)){
+        if(legacy_batch_unit_same(n,caster))n->RemoveUnit(unit);
+        if(!legacy_batch_unit_removed(n,unit,player))return 122;
+        p->applied=0;
+        return CAST_LOCUST_UNAVAILABLE;
+    }
+    if(!legacy_batch_unit_same(n,caster))return 122;
     n->BlzSetUnitMaxMana(unit,10000);
     float mana=10000.f;
     n->SetUnitState(unit,2,&mana);
-    float lifetime=22.f;
-    n->UnitApplyTimedLife(unit,RAW('B','T','L','F'),&lifetime);
     if(!n->GetUnitAbilityLevel(unit,ability))n->UnitAddAbility(unit,ability);
     float x=p->requested_x,y=p->requested_y;
-    if(n->ResolveUnit(unit)==object && n->GetOwningPlayer(unit)==player && n->GetUnitAbilityLevel(unit,ability)>0 &&
+    if(legacy_batch_unit_same(n,caster) && n->GetUnitAbilityLevel(unit,ability)>0 &&
         n->IssuePointOrderById(unit,order,&x,&y))return 0;
-    if(n->ResolveUnit(unit)==object && n->GetOwningPlayer(unit)==player)n->RemoveUnit(unit);
+    if(legacy_batch_unit_same(n,caster))n->RemoveUnit(unit);
     return CAST_REJECTED;
 }
 

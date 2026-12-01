@@ -38,6 +38,7 @@ REMAINING = {
     'SetUnitAcquireRange': '(Hunit;R)V',
     'IssueImmediateOrderById': '(Hunit;I)B',
     'IssueTargetOrderById': '(Hunit;IHwidget;)B',
+    'PanCameraToTimed': '(RRR)V',
 }
 
 # Internal calls corroborated by EnumItemsInRect, its item callback, GetWorldBounds
@@ -49,6 +50,15 @@ ITEM_ENUM = {
     'GameHandleManager': (0x77710, 'thiscall(world)->manager'),
     'ItemWidgetHandle': (0xe72c0, 'thiscall(manager,object,flags)->handle'),
     'ResolveItemWidget': (0x82050, 'cdecl(handle)->object'),
+}
+
+# Internal accessors for the rate used by this build's simulation updates.
+SPEED_SCALE = {
+    'GetSimulationRate': (0x1ac7a0, 'cdecl()->float'),
+    'SetSimulationRate': (0x1ae7d0, 'cdecl(float)'),
+}
+SPELL_ORDER_CHECK = {
+    'CheckStockTargetOrder': (0x2a19a0, 'thiscall(unit,order,owner_index,flags,target)->reason'),
 }
 
 
@@ -108,8 +118,10 @@ def main():
         found[name] = dict(rva=rva, signature=signature, code=pe.get_data(rva, 36).hex(), relocations=relocations)
     if args.elephant or args.cooldowns or args.remaining:
         assert len(found) == len(wanted), 'Some requested signatures could not be verified'
-    if args.elephant:
-        for name, (rva, abi) in ITEM_ENUM.items():
+    internal = {**(ITEM_ENUM if args.elephant else {}),
+                **({**SPEED_SCALE, **SPELL_ORDER_CHECK} if args.remaining else {})}
+    if internal:
+        for name, (rva, abi) in internal.items():
             code = pe.get_data(rva, 36)
             assert len(code) == 36 and pe.get_section_by_rva(rva).IMAGE_SCN_MEM_EXECUTE
             relocations = [item.rva-rva for block in pe.DIRECTORY_ENTRY_BASERELOC for item in block.entries

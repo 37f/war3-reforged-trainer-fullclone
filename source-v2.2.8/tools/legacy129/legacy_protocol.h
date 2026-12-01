@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <math.h>
 #define LEGACY_MAGIC 0x4c313239u
-#define LEGACY_VERSION 18u
+#define LEGACY_VERSION 19u
 #define MAX_PLAYERS 28
 #define MAX_UNITS 64
 #define MAX_TECH_CODES 1024
@@ -22,7 +22,7 @@ enum { READ=0,SET_RESOURCE=1,ADD_RESOURCES=2,FILL=3,LEVEL=4,ATTRIBUTES=5,CLONE=6
     SPAWN_UNIT=61,POINT_SPELL=62,GATHER_ITEMS=63,SUPPLY_PACK=64,RESTORE_ALL_FROZEN=65,
     CONTROL_PLAYER=66,UNDO_OWNERS=67,RESET_LOCAL_COOLDOWNS=68,RESET_ONE_COOLDOWN=69,
     CREATE_CATALOG_ITEMS=70,REMOVE_HERO_ABILITIES=71,HEAL_LOCAL_UNITS=72,COMPLETE_LOCAL_BUILDINGS=73,
-    CLASSIC_VICTORY=74,CLASSIC_GAME_SPEED=75,CLASSIC_SPELL_BATCH=76 };
+    CLASSIC_VICTORY=74,CLASSIC_GAME_SPEED=75,CLASSIC_SPELL_BATCH=76,CLASSIC_CAMERA=77 };
 enum { FORMATION_POINT=0,FORMATION_SQUARE,FORMATION_RING,FORMATION_LINE,FORMATION_SCATTER };
 enum { MOUSE_UNAVAILABLE=132,MOUSE_INPUT_PENDING=133 };
 #define PLACEMENT_EPSILON (1.f / 32.f)
@@ -92,6 +92,7 @@ typedef struct {
     int (*ReadAbilities)(uint32_t,AbilityRow*,uint32_t*,uint32_t*);
     void (__cdecl *SetUnitPosition)(uint32_t,float*,float*);
     uint32_t (__cdecl *GetCameraTargetPositionX)(void),(__cdecl *GetCameraTargetPositionY)(void);
+    void (__cdecl *PanCameraToTimed)(float*,float*,float*);
     void (__cdecl *GroupEnumUnitsOfPlayer)(uint32_t,uint32_t,uint32_t);
     unsigned char (__cdecl *IsUnitHidden)(uint32_t);
     uintptr_t (__cdecl *ResolveUnit)(uint32_t);
@@ -135,18 +136,21 @@ typedef struct {
     int (*ReadGroundItems)(Packet*,int (*)(void*,uintptr_t,uint32_t),void*);
     uint32_t (__cdecl *BlzGetUnitAbilityCooldownRemaining)(uint32_t,uint32_t);
     void (__cdecl *BlzEndUnitAbilityCooldown)(uint32_t,uint32_t);
-    uint32_t (__cdecl *ConvertGameSpeed)(int),(__cdecl *GetGameSpeed)(void);
-    void (__cdecl *SetGameSpeed)(uint32_t);
+    float (__cdecl *GetSimulationRate)(void);
+    void (__cdecl *SetSimulationRate)(float);
+    int (*CanSetSimulationRate)(const Packet*);
     void (__cdecl *UnitSetConstructionProgress)(uint32_t,int),(__cdecl *UnitSetUpgradeProgress)(uint32_t,int);
     unsigned char (__cdecl *IsUnitEnemy)(uint32_t,uint32_t);
     void (__cdecl *SetUnitAcquireRange)(uint32_t,float*);
     unsigned char (__cdecl *IssueImmediateOrderById)(uint32_t,int),(__cdecl *IssueTargetOrderById)(uint32_t,int,uint32_t);
+    int (*StockTargetOrderStatus)(uint32_t,int,uint32_t);
 } NativeFns;
 #define LEGACY_RAW(a,b,c,d) (((uint32_t)(a)<<24)|((uint32_t)(b)<<16)|((uint32_t)(c)<<8)|(uint32_t)(d))
 typedef struct {uint32_t unit,owner,type;uintptr_t object;} LegacyBatchUnit;
 int legacy_batch_unit_same(NativeFns*,LegacyBatchUnit);
 int legacy_batch_unit_live(NativeFns*,LegacyBatchUnit);
-int legacy_collect_owner_units(NativeFns*,uint32_t,LegacyBatchUnit*,unsigned,unsigned*);
+int legacy_batch_unit_removed(NativeFns*,uint32_t,uint32_t);
+int legacy_collect_owner_units(NativeFns*,uint32_t,LegacyBatchUnit*,unsigned,unsigned*,uint32_t*);
 int legacy_pending_execute(Packet*,NativeFns*);
 int legacy_spell_batch(Packet*,NativeFns*);
 static inline float legacy_real(uint32_t bits){union{uint32_t i;float f;}v;v.i=bits;return v.f;}

@@ -397,6 +397,30 @@ class AbilitiesFacade:
         raise OSError(ERROR_NOT_SUPPORTED, "运行时假单位施法路径已禁用")
 
 
+    def _standard_stock_effects(self, debuff):
+        import time
+        from war3_services.facade_abilities import StandardEffectsResult
+
+        engine=self._engine_instance_24268()
+        with engine.session.lock:
+            issued=engine.fullclone_extra(7,flag=int(debuff))
+            epoch=engine.session.epoch
+            rows=[{key:row[key] for key in ('unit','full','owner','rawcode','desired')}
+                  for row in issued['rows'] if row['status']==1]
+            confirmed=set()
+            for delay in (0.55,0.85) if rows else ():
+                time.sleep(delay)
+                reply=engine.fullclone_extra(8,rows=rows,expected_epoch=epoch)
+                confirmed.update((row['unit'],row['desired']) for row in reply['rows'] if row['status']==1)
+                if len(confirmed)==len(rows):break
+        failures=[]
+        for row in issued['rows']:
+            if (row['unit'],row['desired']) not in confirmed:
+                buff=row['desired'].to_bytes(4,'big').decode('ascii')
+                failures.append((buff,'目标单位没有返回此状态。'))
+        if not issued['rows']:failures.append(('','没有找到可施加状态的选中单位。'))
+        return StandardEffectsResult(len(issued['rows']),len(confirmed),failures,())
+
     def apply_standard_debuffs_to_selected_unit(self) -> tuple[int, int]:
         # Facade methods are rebound to the backend's globals at composition.
         from war3_services.facade_abilities import _run_standard_effects
@@ -404,8 +428,7 @@ class AbilitiesFacade:
         target_abilities = ("Acrs", "Aply", "Aslo", "Acri", "Afae", "ANso", "AEer", "ANdo")
         requests = [(code, self.apply_direct_ability_to_selected_unit) for code in target_abilities]
         if uses_indexed_backend(self):
-            # This effect needs the buff constructor that the indexed bridge does not expose.
-            return _run_standard_effects(requests, skipped=("ANht",))
+            return self._standard_stock_effects(True)
         requests.append(("ANht", self.apply_direct_roar_buff_to_selected_unit))
         return _run_standard_effects(requests)
 
@@ -413,9 +436,10 @@ class AbilitiesFacade:
     def apply_standard_buffs_to_selected_unit(self) -> tuple[int, int]:
         from war3_services.facade_abilities import _run_standard_effects
 
+        if uses_indexed_backend(self):
+            return self._standard_stock_effects(False)
+
         def apply_ward(code):
-            if uses_indexed_backend(self):
-                return int(self.effect_batch_24268(code, 3, use_unit_position=True)["changed"])
             return self.apply_direct_point_ability(code)
 
         target_abilities = ("Aams", "Ainf", "Ablo", "Auhf", "Afzy", "Alsh", "Arej", "Aivs", "ACfa")

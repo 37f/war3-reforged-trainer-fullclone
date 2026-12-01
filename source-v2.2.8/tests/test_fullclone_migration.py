@@ -477,7 +477,7 @@ def test_existing_process_and_unit_reader_functions_are_identical_to_supplied_so
         tree=ast.parse(p.read_text('utf8'));return {n.name:ast.dump(n,include_attributes=False) for n in ast.walk(tree) if isinstance(n,ast.FunctionDef)}
     assert functions(root/'war3_backend.py')==functions(upstream/'war3_backend.py')
     # Only the two standard effect bundles and their result reporting changed.
-    changed = {'__new__', '_run_standard_effects', 'apply_standard_buffs_to_selected_unit',
+    changed = {'__new__', '_run_standard_effects', '_standard_stock_effects', 'apply_standard_buffs_to_selected_unit',
                'apply_standard_debuffs_to_selected_unit', 'apply_ward'}
     path = 'war3_services/facade_abilities.py'
     assert {k: v for k, v in functions(root/path).items() if k not in changed} == {

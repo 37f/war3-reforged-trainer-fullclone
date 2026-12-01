@@ -172,7 +172,7 @@ export function SpawnButton({ rawcode, name }: { rawcode: string; name: string }
       running.current = true
       setBusy(true)
       const spawn = legacy
-        ? api.legacyAction('reinforce', { rawcode }, connectionId).then(result => {
+        ? api.legacyAction('spawn_with_ownership', { rawcode }, connectionId).then(result => {
             if (useSystem.getState().status.connectionId === connectionId) announce(tr(result.message))
           })
         : api.executeElephantAction('create_unit', { rawcode, to_self: false }).then(result => {
@@ -191,9 +191,9 @@ export function SpawnButton({ rawcode, name }: { rawcode: string; name: string }
     <Button variant="cast" icon="summon" disabled={!connected || busy}
       onClick={() => { armedConnection.current = connectionId; setCountdown(countdown === null ? 3 : null) }}
       title={connected ? undefined : t('连接游戏后可用')}>
-      {countdown === null ? t(legacy ? '在鼠标处生成给自己' : '生成到鼠标处') : fill(t('{n} 秒后生成 · 取消'), { n: countdown })}
+      {countdown === null ? t('生成到鼠标处') : fill(t('{n} 秒后生成 · 取消'), { n: countdown })}
     </Button>
-    {!legacy && <small>{t('归属开关关闭时给自己，开启时按大象面板选择。')}</small>}
+    <small>{t('归属开关关闭时给自己，开启时按大象面板选择。')}</small>
     {countdown !== null && <small role="status">{t('请把鼠标移到游戏画面内；离开此条目会取消。')}</small>}
   </span>
 }

@@ -223,47 +223,30 @@ def test_r35_buttons_dispatch_to_their_selected_options(desktop,monkeypatch,name
 
 
 
-@pytest.mark.parametrize('hotkey,expected_count', [('all_debuffs', 8), ('all_buffs', 15)])
-def test_standard_effect_hotkeys_reach_bound_facade(desktop, monkeypatch, hotkey, expected_count):
+@pytest.mark.parametrize('hotkey,flag,buffs', [
+    ('all_debuffs', 1, ('Bcrs','Bslo','Bfae')), ('all_buffs', 0, ('Binf','Bblo','Bams')),
+])
+def test_standard_effect_hotkeys_report_verified_statuses(desktop, monkeypatch, hotkey, flag, buffs):
     from contextlib import nullcontext
     from war3_backend import War3Trainer
 
     api, calls = desktop
     trainer = War3Trainer.__new__(War3Trainer)
     trainer._native_selection_unavailable = True
-
-    def direct_effect(code, action, x_bits=0, y_bits=0, **options):
-        rawcode = code.to_bytes(4, 'big').decode('ascii') if isinstance(code, int) else code
-        calls.append((rawcode, action, options))
-        return {'changed': 1}
-
-    def unexpected(*args, **kwargs):
-        pytest.fail('This bundle must use the indexed effect path')
-
-    monkeypatch.setattr(trainer, '_native_helper_transaction', nullcontext)
-    monkeypatch.setattr(trainer, 'effect_batch_24268', direct_effect)
-    monkeypatch.setattr(trainer, 'apply_direct_roar_buff_to_selected_unit', unexpected)
-    monkeypatch.setattr(trainer, 'get_selected_unit_position', unexpected)
-    monkeypatch.setattr(trainer, '_run_selected_ability_effect',
-                        lambda code, mode, **kw: (calls.append((code, mode, kw)) or (1, 1)))
-    monkeypatch.setattr(trainer, 'enable_selected_toggle_ability',
-                        lambda code, order: (calls.append((code, order, {})) or 1))
+    rows=[dict(unit=7,full=77,owner=1,rawcode=0x68666f6f,desired=int.from_bytes(code.encode(),'big'))
+          for code in buffs]
+    def effects(action, **opts):
+        calls.append((action,opts))
+        return {'rows':[dict(row,status=1) for row in rows]}
+    engine=SimpleNamespace(session=SimpleNamespace(lock=nullcontext(),epoch=3),fullclone_extra=effects)
+    monkeypatch.setattr(trainer, '_engine_instance_24268', lambda:engine)
+    monkeypatch.setattr('time.sleep', lambda _:None)
     monkeypatch.setattr(api.app, 'elephant_trainer', lambda: trainer)
 
     result = type(api).trigger_hotkey.__wrapped__(api, hotkey)
     assert result['success'], result
-    assert f'{expected_count}/{expected_count}' in result['message']
-    assert len(calls) == expected_count
-    if hotkey == 'all_buffs':
-        assert ('Ahwd', 3, {'use_unit_position': True}) in calls
-        assert ('AEtq', 'immediate', {'hold_seconds': 12.0}) in calls
-        assert ('ANms', 852589, {}) in calls
-        assert any(code == 'AIsa' for code, _, _ in calls)
-    else:
-        assert 'ANht' in result['message']
-        assert [code for code, _, _ in calls] == [
-            'Acrs', 'Aply', 'Aslo', 'Acri', 'Afae', 'ANso', 'AEer', 'ANdo',
-        ]
+    assert '3/3' in result['message']
+    assert calls==[(7,{'flag':flag}),(8,{'rows':rows,'expected_epoch':3})]
 
 
 def test_standard_debuff_bundle_retains_the_legacy_anht_route(monkeypatch):

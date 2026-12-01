@@ -978,6 +978,30 @@
       "signature": "(Hunit;IHwidget;)B",
       "code": "558bec5657ff7508e82389feffff75108bf0e8798bfeff83c4088bf885f6741f85ff741b",
       "relocations": []
+    },
+    "GetSimulationRate": {
+      "rva": 1755040,
+      "signature": "cdecl()->float",
+      "code": "6a0de8e917ebff83c4048b400c8b400885c07407d98078260000c3d9eec3cccc6a0de8c9",
+      "relocations": []
+    },
+    "SetSimulationRate": {
+      "rva": 1763280,
+      "signature": "cdecl(float)",
+      "code": "558bec6a0de8b6f7eaff83c4048b400c8b400885c0740df30f104508f30f118078260000",
+      "relocations": []
+    },
+    "CheckStockTargetOrder": {
+      "rva": 2759072,
+      "signature": "thiscall(unit,order,owner_index,flags,target)->reason",
+      "code": "558bec8b81ec03000081c1e80300005356572301bfdd00000083f8ff0f849a000000e819",
+      "relocations": []
+    },
+    "PanCameraToTimed": {
+      "rva": 671008,
+      "signature": "(RRR)V",
+      "code": "558bec6a006a01e8b488140083c4088bc8e8ea6f14008bc885c9750c6a57e85daff9ff83",
+      "relocations": []
     }
   },
   "ability_layout": {

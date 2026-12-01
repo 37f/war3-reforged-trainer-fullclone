@@ -47,6 +47,7 @@ class QuestLocation:
             'teleport':('脚本传送落点','script teleport destination'),'build':('脚本建造指令目标点','script build-order destination'),
             'order':('脚本移动／点目标指令位置（护送路径线索）','script move / point-order destination (escort route clue)'),
             'candidate':('类型匹配的脚本候选位置，非实时','type-matched script candidate, not live'),
+            'group-region':('脚本筛选单位组的区域，单位可能移动','script area used to collect the unit group; units may move'),
             'pre-region':('触发区域中心（脚本定义）','entry region center (script definition)'),
             'pre-npc':('触发／接取单位或 NPC：脚本初始位置，非实时','entry / quest giver: script initial position, not live'),
             'pre-point':('触发前脚本接取点／前置落点','script entry / predecessor destination'),

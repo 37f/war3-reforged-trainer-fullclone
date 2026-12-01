@@ -48,7 +48,7 @@ export function LegacyHotkeysPage() {
   const check = (key: string, label: string) =>
     <Checkbox label={t(label)} checked={options[key] === '1'} onChange={e => setOption(key, e.target.checked ? '1' : '0')} />
 
-  const ownership = () => <>
+  const ownership = () => options.ownerEnabled === '1' && <>
     {select('owner', '复制与创建归属', OWNER_MODES)}
     {options.owner === 'player' && select('player', '目标玩家', [['', '选择玩家'], ...players])}
   </>
@@ -85,7 +85,7 @@ export function LegacyHotkeysPage() {
       case 'scale': return field('scale', '模型缩放', 8, 'decimal')
       case 'resources': return field('resource_delta', '增量', 9, 'numeric')
       case 'xp_rate': return field('xpRate', '经验倍率', 8, 'decimal')
-      case 'game_speed': return select('gameSpeed', '游戏速度', [['3','快'], ['4','最快']])
+      case 'game_speed': return field('gameSpeed', '倍速', 12, 'decimal')
       case 'fullscreen_auto': return field('fullscreenCount', '特效数', 2, 'numeric')
       case 'pause_unit_mode': return select('pauseUnit', '单位暂停或恢复', PAUSE_MODES)
       case 'pause_game_mode': return select('pauseGame', '游戏暂停或恢复', PAUSE_MODES)

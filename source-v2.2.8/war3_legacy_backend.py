@@ -21,7 +21,7 @@ import time
 ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))/'assets/legacy129'
 TARGET=r'E:\Games\Warcraft III (Legacy)\Warcraft III.exe'
 MAGIC=0x4c313239
-PROTOCOL_VERSION=18
+PROTOCOL_VERSION=19
 EXPLODE,MAP_REVEAL,INVULNERABILITY,RESET_COOLDOWN,DUPLICATE_ITEMS=15,16,17,18,19
 (DROP_ITEMS,ADD_ITEM,ITEM_CHARGES,UNIT_SCALE,ADD_ABILITY,ABILITY_LEVEL,REMOVE_ABILITY,
  PLAYER_CONTROL,ALL_AURAS,ALL_PASSIVES,NO_DEFEAT,REINFORCEMENT,PRESET_ITEM,PRESET_TECH)=range(20,34)
@@ -32,7 +32,7 @@ TEAM_READ,TEAM_APPLY=44,45
  TRANSFER_OWNER,RESTORE_OWNER,RESTORE_ALL_OWNERS,UNIT_COLOR,PLAYER_COLOR,GOLD_MINE,
  TECH_LEVEL,EXPERIENCE_RATE,SPAWN_UNIT,POINT_SPELL,GATHER_ITEMS,SUPPLY_PACK,
  RESTORE_ALL_FROZEN,CONTROL_PLAYER,UNDO_OWNERS,RESET_LOCAL_COOLDOWNS,RESET_ONE_COOLDOWN,CREATE_CATALOG_ITEMS,
- REMOVE_HERO_ABILITIES,HEAL_LOCAL_UNITS,COMPLETE_LOCAL_BUILDINGS,CLASSIC_VICTORY,CLASSIC_GAME_SPEED,CLASSIC_SPELL_BATCH)=range(46,77)
+ REMOVE_HERO_ABILITIES,HEAL_LOCAL_UNITS,COMPLETE_LOCAL_BUILDINGS,CLASSIC_VICTORY,CLASSIC_GAME_SPEED,CLASSIC_SPELL_BATCH,CLASSIC_CAMERA)=range(46,78)
 READ_ONLY_REQUESTS=frozenset((0,8,14,42,TEAM_READ))
 MAX_PLAYERS=28
 MAX_TECH_CODES=1024
@@ -159,6 +159,9 @@ ERRORS.update({
     160:'当前对局未确认游戏速度切换。',
     161:'当前玩家的单位数量超过批处理上限。',
     162:'请将增益或减益的选中目标缩小到 32 个以内。',
+    163:'游戏未能在鼠标附近找到适合的复制落点。可换到更空旷的位置或减少数量。',
+    164:'这场对局的游戏设置不允许切换倍速。',
+    165:'游戏未能将临时施法单位设为不可选中，已取消本次鼠标位置技能。',
 })
 
 class MouseLocationUnavailable(RuntimeError):
@@ -172,6 +175,7 @@ class LegacyTrainer:
     def __init__(self,target_path=TARGET):
         self.target_path=str(target_path);self.pid=0;self.hwnd=0;self.identity=None
         self.host=None;self.mapping=None;self.last=None;self.sequence=0;self.poisoned=False;self.needs_read=False;self.lock=threading.RLock()
+        self._speed_world=0
         self.profile=json.loads((ROOT/'profile.json').read_text('utf8'));self.native_dir=ROOT/'legacy32'
         if C.sizeof(Packet)!=PACKET_BYTES:raise RuntimeError('修改器协议结构大小不符。')
     def connect(self, pid=None, executable=None):
@@ -242,6 +246,8 @@ class LegacyTrainer:
                         raise exc
                     if not 0<result.player_count<=28 or result.unit_count>64 or result.created_count>200 or result.detail.ability_count>128:self.poisoned=True;raise RuntimeError('游戏列表数量无效。')
                     self.last=result
+                    if action==CLASSIC_GAME_SPEED:
+                        self._speed_world=result.world if result.applied and not result.warnings else 0
                     if not action and acknowledge:self.needs_read=False
                     return self._data(result)
                 if self.host.poll() is not None:raise RuntimeError('32位连接助手已退出。')
@@ -253,6 +259,14 @@ class LegacyTrainer:
             folder.mkdir(parents=True,exist_ok=True)
             report={k:int(getattr(result,k)) for k in ('pid','seq','action','error','stage','applied','world','player_count','unit_count')}
             report.update(profile=self.profile['version'],time=time.strftime('%Y-%m-%d %H:%M:%S'))
+            if result.action==6:
+                report.update(source_point=[result.detail.x,result.detail.y],
+                              target_point=[result.requested_x,result.requested_y],
+                              observed_point=[result.actual_x,result.actual_y],
+                              created_count=result.created_count,placement_warnings=result.warnings)
+            if result.action==CLASSIC_SPELL_BATCH:
+                report.update(spell_mode=result.kind,spell_phase=result.a,spell_reason=result.c,
+                              spell_detail=list(result.tech_codes[MAX_TECH_CODES-8:]))
             if result.action==SUPPLY_PACK:
                 report['kind']=int(result.kind)
                 report['item_id']=result.stage.to_bytes(4,'big').decode('ascii','replace')
@@ -286,6 +300,9 @@ class LegacyTrainer:
                 result['message']+='（'+ '、'.join(names[:8]) + ('等' if len(names)>8 or p.warnings&4 else '') +'）'
             if p.warnings&1:result['message']+=' 最大生命/魔法按本版整数接口取整。'
             if p.warnings&2:result['message']+=' 目标不是英雄，英雄等级/经验/三围/技能点不适用。'
+            if p.action==6 and p.warnings&16:result['message']+=' 建筑落点按游戏占地网格对齐。'
+            if p.action==6 and p.warnings&32:result['message']+=' 有副本按游戏地形调整到了目标附近。'
+            if p.action==6 and p.warnings&64:result['message']+=' 已保留这些副本。目标附近没有足够空间，剩余副本未生成。'
         if p.action==10:
             result['message']=f'已瞬间移动 {p.applied} 个单位。' if p.applied else '没有符合条件且需要移动的选中单位。'
             if p.warnings&16:
@@ -402,10 +419,18 @@ class LegacyTrainer:
         if p.action==CLASSIC_VICTORY:
             result['message'] = '已提交游戏原生单人胜利指令，由当前对局处理。'
         if p.action==CLASSIC_GAME_SPEED:
-            result['message'] = {0:'已切换到所选游戏速度。',1:'已恢复修改前的游戏速度。',
-                                 2:'游戏已处于所选速度。',3:'游戏速度已由其他操作改变，已保留当前速度。'}[p.warnings]
+            if p.warnings==1:
+                result['message']='已恢复加速前的游戏速度。'
+            elif p.warnings==2:
+                result['message']='游戏已处于原速。'
+            else:
+                result['message']=f'游戏已加速至原速的 {p.actual_x/p.requested_x:.4g} 倍。'
         if p.action==CLASSIC_SPELL_BATCH:
-            result['message'] = f'游戏接受了 {p.applied} 条施法指令，跳过或拒绝 {p.warnings} 项。'
+            result['spell_checks'] = list(p.tech_codes[:p.tech_count*10])
+            result['spell_issue'] = p.c
+            result['spell_order_status'] = p.delta
+            result['spell_detail'] = list(p.tech_codes[MAX_TECH_CODES-8:])
+            result['spell_scan'] = list(p.tech_codes[MAX_TECH_CODES-14:MAX_TECH_CODES-8])
         if p.action==SPAWN_UNIT:
             result['message'] = f'已生成单位，实际落点 ({p.actual_x:.2f}, {p.actual_y:.2f})'
         return result
@@ -470,6 +495,13 @@ class LegacyTrainer:
         return self._selected_action(7,b=int.from_bytes(rawcode.encode('ascii'),'big'))
     def clone_preview(self):return self._selected_action(8)
     def mouse_probe(self):return self._mouse_request(14)
+    def pan_camera(self,x,y,*,expected_world):
+        if not all(type(value) in (int,float) and abs(value)<=1e6 for value in (x,y)):
+            raise ValueError('扩展坐标无效')
+        with self.lock:
+            if not self.last or not expected_world or self.last.world!=expected_world:
+                raise ValueError('当前地图已改变，请重新检测')
+            self._request(CLASSIC_CAMERA,requested_x=x,requested_y=y)
     def teleport_selected(self,x=None,y=None,*,expected_world=None):
         if x is None and y is None:return self._selected_action(10,expected_world=expected_world)
         return self._selected_action(10,kind=1,a=self._integer(x,-32768,32768),b=self._integer(y,-32768,32768),
@@ -618,6 +650,22 @@ class LegacyTrainer:
             raise ValueError('经典版尚未接入这项功能')
         return self._selected_action(action, expected_world=expected_world, expected_selection=expected_selection, **args)
 
+    def _confirm_classic_casts(self, kind, plans):
+        time.sleep(0.22)
+        reply=self._request(CLASSIC_SPELL_BATCH,a=2,kind=kind,tech_count=len(plans)//10,
+                            tech_codes=(C.c_uint32*MAX_TECH_CODES)(*plans))
+        checks=reply['spell_checks']
+        count=len(checks)//10
+        observed=set()
+        for delay in (0.55,0.75,0.8,0.9) if checks else ():
+            time.sleep(delay)
+            readback=self._request(CLASSIC_SPELL_BATCH,a=1,kind=kind,tech_count=count,
+                                    tech_codes=(C.c_uint32*MAX_TECH_CODES)(*checks))
+            result=readback['spell_checks']
+            observed.update(tuple(result[i:i+10]) for i in range(0,len(result),10))
+            if len(observed)==count:break
+        return reply,len(observed),count
+
     def pending_action(self, name, *, expected_world, value=None, codes=()):
         actions = {'create_all_items':CREATE_CATALOG_ITEMS, 'remove_all_abilities':REMOVE_HERO_ABILITIES,
                    'ally_health_lock':HEAL_LOCAL_UNITS, 'rapid_build':COMPLETE_LOCAL_BUILDINGS,
@@ -636,10 +684,60 @@ class LegacyTrainer:
                     raise ValueError('经典版对象目录为空或超出批量上限。')
                 args.update(tech_count=len(rawcodes),tech_codes=(C.c_uint32*MAX_TECH_CODES)(*rawcodes))
             if action == CLASSIC_GAME_SPEED:
-                args['a'] = self._integer(int(value),3,4)
-        return self._selected_action(action, expected_world=expected_world, **args)
+                from war3_speed_clock_backend import encode_speed_factor
+                args['kind'] = encode_speed_factor(float(value))
+        if action != CLASSIC_SPELL_BATCH:
+            return self._selected_action(action, expected_world=expected_world, **args)
+        with self.lock:
+            prepared=self._selected_action(action, expected_world=expected_world, **args)
+            plans=prepared.get('spell_checks',[])
+            if args['kind']==0:
+                normal,shields=[],[]
+                shield=int.from_bytes(b'Bams','big')
+                for i in range(0,len(plans),10):
+                    row=plans[i:i+10]
+                    (shields if row[-1]==shield else normal).extend(row)
+                rounds=(normal,shields)
+            else:
+                rounds=(plans,)
+            issued=diagnostic=prepared
+            count=confirmed=orders=0
+            skipped=prepared.get('warnings',0)
+            for batch in rounds:
+                if not batch:continue
+                issued,observed,queued=self._confirm_classic_casts(args['kind'],batch)
+                orders+=issued.get('applied',0)
+                count+=queued
+                confirmed+=observed
+                skipped+=issued.get('warnings',0)
+                if not diagnostic.get('spell_issue') and issued.get('spell_issue'):diagnostic=issued
+            if not count and not skipped:
+                scan=prepared.get('spell_scan',(0,0,0,0,0,0))
+                if args['kind']>=2:
+                    message=f'本次没有发出施法指令。读取到 {scan[1]} 个非本方单位，识别为敌方 {scan[3]} 个，其中无敌 {scan[4]} 个。'
+                else:
+                    message='本次没有找到可施加状态的选中单位。'
+            else:
+                label='目标实际状态' if args['kind']<2 else '施法实际启动'
+                message=f'已核对 {confirmed}/{count} 项{label}，跳过或拒绝 {skipped} 项。'
+            issue=diagnostic.get('spell_issue')
+            if issue:
+                reason={1:'游戏没有创建施法单位',2:'施法单位的身份未确认',3:'施法单位未能保持存活',
+                        4:'临时单位未取得技能',5:'目标状态已变化',6:'临时单位离目标过远',
+                        7:'游戏拒绝了施法指令',8:'游戏未能将临时施法单位设为不可选中'}.get(issue,'施法准备未完成')
+                message+=f' 首个跳过原因为{reason}。'
+            return dict(issued,applied=confirmed,message=message,spell_scan=prepared.get('spell_scan'),
+                        prepared=prepared.get('applied',0),issued=orders,spell_issue=issue,
+                        spell_order_status=diagnostic.get('spell_order_status'),setup_issue=prepared.get('spell_detail'))
     def close(self):
         with self.lock:
+            if (self.host and self.host.poll() is None and self.last and self._speed_world == self.last.world and self._speed_world
+                    and not self.poisoned and not self.needs_read):
+                try:
+                    self._request(CLASSIC_GAME_SPEED,kind=0)
+                except (RuntimeError, OSError):
+                    pass
+            self._speed_world=0
             if self.host:
                 try:
                     if self.host.poll() is None:
