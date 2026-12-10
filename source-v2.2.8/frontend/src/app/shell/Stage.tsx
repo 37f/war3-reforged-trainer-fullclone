@@ -81,7 +81,7 @@ function PageHeader({ page }: { page: PageId }) {
   const edition = useInterface(st => st.gameEdition)
   const tabs = chapter.pages.filter(tab => pagesForEdition(edition).includes(tab))
   const versionNote = pageMeta(page).reforgedOnly ? <p className={s.support}>{t('仅支持 3.0+ 版本')}</p> : null
-  const classic = mode !== 'modern'
+  const classic = mode === 'classic' || mode === 'legacy19'
   if (mode === 'legacy19') return (
     <div className={s.legacyHeader}>
       {(page === 'elephant' || page === 'hotkeys') && <nav className={s.legacySubtabs} aria-label={t('大象功能')} data-testid="legacy19-subtabs">

@@ -226,3 +226,13 @@
   .chapter { padding-left: 4px; padding-right: 4px; }
 }
 @media (max-width: 1439px) { .resources { display: none; } }
+@media (max-width: 1040px) {
+  .readAll span { display: none; }
+  .readAll { padding: 0 8px; }
+  .hotkeys { padding: 0 8px; gap: 5px; }
+  .right { gap: 4px; }
+}
+@media (max-width: 900px) {
+  .hotkeyText { display: none; }
+  .hotkeys { padding: 0 9px; }
+}

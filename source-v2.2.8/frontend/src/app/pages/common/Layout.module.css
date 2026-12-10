@@ -43,6 +43,12 @@
   height: 1px;
   background: linear-gradient(90deg, rgba(176, 138, 78, 0.4), transparent);
 }
+:global(html[data-interface='workbench']) .title {
+  letter-spacing: 0.02em;
+}
+:global(html[data-interface='workbench']) .title::after {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.28), transparent);
+}
 
 .actions {
   display: flex;

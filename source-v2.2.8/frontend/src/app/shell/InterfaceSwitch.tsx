@@ -6,6 +6,14 @@ export function InterfaceSwitch() {
   const t = useT()
   const { mode, toggle, choose } = useInterface()
   return <>
+  <button
+    type="button"
+    className={`${s.switch} ${s.workbenchSwitch}`}
+    data-testid="interface-workbench"
+    onClick={() => choose(mode === 'workbench' ? 'modern' : 'workbench')}
+  >
+    {mode === 'workbench' ? t('返回新版界面') : t('工作台界面')}
+  </button>
   <button type="button" className={s.switch} data-testid="interface-switch" onClick={toggle}>
     {mode === 'modern' ? t('回到旧版界面') : t('返回新版界面')}
   </button>

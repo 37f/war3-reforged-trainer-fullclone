@@ -141,11 +141,11 @@ class DesktopBridgeApi:
     def get_interface_mode(self):
         data={} if self.offline else _interface_preferences()
         mode=data.get('mode')
-        return dict(success=True,mode=mode if mode in ('modern','classic','legacy19') else 'modern',
+        return dict(success=True,mode=mode if mode in ('modern','classic','legacy19','workbench') else 'modern',
                     gameEdition=self._game_edition)
 
     def save_interface_mode(self,mode=None,game_edition=None):
-        if mode is not None and mode not in ('modern','classic','legacy19'):raise ValueError('未知界面模式')
+        if mode is not None and mode not in ('modern','classic','legacy19','workbench'):raise ValueError('未知界面模式')
         if game_edition is not None and game_edition not in ('reforged','legacy'):raise ValueError('未知游戏版本选项')
         data=self.get_interface_mode()
         if mode is not None:data['mode']=mode
@@ -1885,18 +1885,149 @@ class DesktopBridgeApi:
         if not Path(path).suffix:path+='.'+format
         return self._map_catalog_jobs.export(job_id,path,kind,query,scope,change_type)
 
+    def _legacy_catalog_folder(self) -> Path | None:
+        from war3_legacy_backend import TARGET
+        candidates = []
+        if self._legacy is not None and getattr(self._legacy, 'trainer', None) is not None:
+            target_path = getattr(self._legacy.trainer, 'target_path', None)
+            if target_path:
+                candidates.append(Path(target_path).parent)
+        candidates.append(Path(TARGET).parent)
+        for folder in candidates:
+            if (folder / 'War3.mpq').is_file() or (folder / 'War3x.mpq').is_file():
+                return folder
+        return None
+
+    def _search_legacy_id_catalog(self, kind: str, query: str) -> dict[str, Any]:
+        from war3_id_catalog import ID_CATALOG
+        from war3_legacy_catalog import stock_catalog_details
+        folder = self._legacy_catalog_folder()
+        english = self.port.value('ui_language')['code'] == 'en'
+        ref_map = {row.rawcode: row for row in ID_CATALOG.get(kind, ())}
+        if folder is None:
+            # Fallback to bundled catalog when local Legacy 1.29 MPQs are not present.
+            matches = search_id_entries(kind, query)
+            rows = [
+                {
+                    "rawcode": row.rawcode,
+                    "name_zh": row.name_zh,
+                    "name_en": row.name_en,
+                    "category": row.category_en if english else row.category_zh,
+                    "description": (row.description_en or row.description_zh) if english else (row.description_zh or row.description_en),
+                    "descriptionSource": "Legacy 1.29.2.9231 (bundled reference)" if english else "Legacy 1.29.2.9231（离线参考资料）",
+                    "descriptionPartial": row.description_partial,
+                    **({"maxLevel": upgrade_max_level(row)} if kind == "upgrade" else {}),
+                }
+                for row in matches[:1000]
+            ]
+            return dict(kind=kind, totalCount=len(ID_CATALOG.get(kind, ())), matchCount=len(matches), rows=rows)
+
+        legacy_kind = {'item': 'items', 'ability': 'abilities', 'unit': 'units', 'upgrade': 'tech'}[kind]
+        catalogue = stock_catalog_details(str(folder))[legacy_kind]
+
+        # Common Chinese transliteration variants between classic (1.29) and Reforged/WoW names.
+        _ALIASES = (
+            ('阿尔萨斯', '阿尔塞斯'), ('伊利丹', '尤迪安'), ('玛法里奥', '玛尔法里奥'),
+            ('塞纳留斯', '赛纳留斯'), ('希尔瓦娜斯', '西尔瓦娜斯'), ('希尔瓦纳斯', '西尔瓦娜斯'),
+            ('阿努巴拉克', '阿诺拉克'), ('凯尔萨斯', '卡尔'), ('格罗玛什', '格罗姆'),
+            ('瓦里玛萨斯', '瓦里玛萨'), ('希尔瓦娜斯', '西尔瓦纳斯'),
+        )
+        needle = query.strip().casefold()
+        needles = [needle] if needle else []
+        if needle:
+            for a, b in _ALIASES:
+                if a in needle:
+                    needles.append(needle.replace(a, b))
+                if b in needle:
+                    needles.append(needle.replace(b, a))
+            needles = list(dict.fromkeys(needles))
+
+        cat_rank_map = {
+            'unit': {'英雄': 0, '单位': 1, '建筑': 2, '特殊单位': 3},
+            'ability': {'英雄技能': 0, '普通技能': 1, '物品技能': 2},
+            'item': {'神器': 0, '永久物品': 1, '充能物品': 2, '可购买物品': 3, '增益物品': 4, '战役物品': 5, '其他物品': 6},
+            'upgrade': {'人类': 0, '兽人': 1, '亡灵': 2, '暗夜精灵': 3, '娜迦': 4, '其他': 5},
+        }.get(kind, {})
+
+        scored = []
+        for code, entry in catalogue.items():
+            ref = ref_map.get(code)
+            name_zh = entry['name'] or (ref.name_zh if ref else '') or entry['comment'] or code
+            name_en = (ref.name_en if ref and ref.name_en else '') or entry['comment'] or name_zh
+            cat_zh = (ref.category_zh if ref and ref.category_zh else entry['category_zh'])
+            cat_en = (ref.category_en if ref and ref.category_en else entry['category_en'])
+
+            legacy_desc = entry['description']
+            ref_desc_zh = ref.description_zh if ref else ''
+            ref_desc_en = ref.description_en if ref else ''
+            if english:
+                desc = ref_desc_en or legacy_desc or ref_desc_zh
+                desc_source = 'Warcraft III 1.29.2.9231 base game data'
+                partial = bool(ref.description_partial) if (ref and ref_desc_en) else bool(entry['description_partial'])
+            else:
+                if legacy_desc and not entry['description_partial'] and '<' not in legacy_desc:
+                    desc = legacy_desc
+                    desc_source = 'Legacy 1.29.2.9231 游戏基础资料'
+                    partial = False
+                elif ref_desc_zh:
+                    desc = ref_desc_zh
+                    desc_source = 'Legacy 1.29.2.9231（已补全中文说明）'
+                    partial = bool(ref.description_partial)
+                else:
+                    desc = legacy_desc
+                    desc_source = 'Legacy 1.29.2.9231 游戏基础资料'
+                    partial = bool(entry['description_partial'])
+
+            max_level = entry['max_level'] or (upgrade_max_level(ref) if (kind == 'upgrade' and ref) else None)
+
+            if needles:
+                code_l = code.casefold()
+                name_l = name_zh.casefold()
+                base_l = entry['base_name'].casefold()
+                proper_l = ' '.join(entry['propernames']).casefold()
+                ref_name_l = (ref.name_zh if ref else '').casefold()
+                en_l = f"{name_en} {entry['comment']}".casefold()
+                cat_l = f"{cat_zh} {cat_en}".casefold()
+                desc_l = f"{desc} {legacy_desc} {ref_desc_zh} {ref_desc_en}".casefold()
+
+                rank = None
+                for n in needles:
+                    if code_l == n:
+                        rank = 0; break
+                    if code_l.startswith(n) or name_l.startswith(n) or ref_name_l.startswith(n):
+                        rank = 1 if rank is None else min(rank, 1)
+                    elif n in code_l or n in name_l or n in base_l or n in proper_l or n in ref_name_l or n in en_l:
+                        rank = 2 if rank is None else min(rank, 2)
+                    elif n in cat_l:
+                        rank = 3 if rank is None else min(rank, 3)
+                    elif n in desc_l:
+                        rank = 4 if rank is None else min(rank, 4)
+                if rank is None:
+                    continue
+            else:
+                rank = cat_rank_map.get(cat_zh, 9)
+
+            row = {
+                "rawcode": code,
+                "name_zh": name_zh,
+                "name_en": name_en,
+                "category": cat_en if english else cat_zh,
+                "description": desc,
+                "descriptionSource": desc_source,
+                "descriptionPartial": partial,
+                **({"maxLevel": max_level} if kind == "upgrade" and max_level else {}),
+            }
+            scored.append((rank, cat_rank_map.get(cat_zh, 9), code, row))
+
+        scored.sort(key=lambda item: (item[0], item[1], item[2]))
+        rows = [item[3] for item in scored[:1000]]
+        return dict(kind=kind, totalCount=len(catalogue), matchCount=len(scored), rows=rows)
+
     def search_id_catalog(self, kind: str, query: str = "") -> dict[str, Any]:
         if kind not in ("item", "ability", "unit", "upgrade"):
             raise ValueError('此资料分类不可用，请从单位、物品、技能或科技中重新选择。')
         if self._game_edition=='legacy':
-            from war3_legacy_catalog import stock_catalog
-            from war3_legacy_backend import TARGET
-            catalogue=stock_catalog(str(Path(TARGET).parent))[{'item':'items','ability':'abilities','unit':'units','upgrade':'tech'}[kind]]
-            text=query.strip().casefold()
-            entries=[(code,name) for code,name in catalogue.items() if text in code.casefold() or text in name.casefold()]
-            rows=[dict(rawcode=code,name_zh=name,name_en=name,category='Legacy',description='',descriptionSource='Legacy 1.29.2.9231')
-                  for code,name in entries[:200]]
-            return dict(kind=kind,totalCount=len(catalogue),matchCount=len(entries),rows=rows)
+            return self._search_legacy_id_catalog(kind, query)
         matches = search_id_entries(kind, query)
         # Limit matches to 200 for fast serialization
         rows = [

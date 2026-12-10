@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { Button, Checkbox, ICON_ATTRIBUTION, Icon, PillGroup, Select, TextField } from '../../ds'
-import { useInterface } from '../state/interface'
+import { useInterface, type InterfaceMode } from '../state/interface'
 import { useSystem } from '../state/system'
 import { useNav } from '../state/nav'
 import { useT } from '../i18n'
@@ -18,6 +18,8 @@ export function SystemMenu() {
   const connecting = useSystem(st => st.connecting)
   const { connect, cancelDiscovery, setHotkeysEnabled, setLanguage } = useSystem.getState()
   const [pid, setPid] = useState('')
+  const mode = useInterface(st => st.mode)
+  const chooseInterface = useInterface(st => st.choose)
   const edition = useInterface(st => st.gameEdition)
   const switchingEdition = useInterface(st => st.switchingEdition)
   const chooseEdition = useInterface(st => st.chooseEdition)
@@ -69,6 +71,14 @@ export function SystemMenu() {
               options={[{ value: 'reforged', label: t('重制版 3.0+') }, { value: 'legacy', label: t('经典版 1.29.2.9231') }]}
               disabled={!bridgeReady || connecting || switchingEdition} onChange={e => void chooseEdition(e.target.value === 'legacy' ? 'legacy' : 'reforged')} />
             {edition === 'legacy' && <p className={s.meta}>{t('进入经典版地图后点击连接。')}</p>}
+            <Select label={t('界面布局')} data-testid="interface-select" value={mode}
+              options={[
+                { value: 'modern', label: t('新版暗金界面') },
+                { value: 'workbench', label: t('工作台界面') },
+                { value: 'classic', label: t('白色标签页界面') },
+                { value: 'legacy19', label: t('1.0.19 旧版 UI') },
+              ]}
+              onChange={e => chooseInterface(e.target.value as InterfaceMode)} />
             <PillGroup<'zh' | 'en'>
               label={t('界面语言')}
               value={status.language}

@@ -159,6 +159,50 @@ def _check_legacy19_interface(window):
     return dict(ok=True,tabs=entries,pages=pages,six_groups=True,hotkey_subtab=True,returned_to_modern=True)
 
 
+def _check_workbench_interface(window):
+    """UI-only modern dark sidebar workbench check; no game connection or action execution."""
+    def wait(expression):
+        deadline=time.monotonic()+8
+        while time.monotonic()<deadline:
+            if window.evaluate_js(expression):return
+            time.sleep(.1)
+        raise AssertionError('Workbench interface check timed out: '+expression)
+    window.evaluate_js("document.querySelector('[data-testid=\"chapter-elephant\"]').click()")
+    wait("Boolean(document.querySelector('[data-testid=\"page-elephant\"]'))")
+    window.evaluate_js("document.querySelector('[data-testid=\"page-elephant\"]').click()")
+    wait("Boolean(document.querySelector('input[aria-label=\"替换单位ID\"]'))")
+    window.evaluate_js("window.__interfaceInput = document.querySelector('input[aria-label=\"替换单位ID\"]'); document.querySelector('[data-testid=\"interface-workbench\"]').click()")
+    wait("document.documentElement.dataset.interface === 'workbench' && Boolean(document.querySelector('[data-testid=\"workbench-sidebar\"]'))")
+    preserved=window.evaluate_js("window.__interfaceInput === document.querySelector('input[aria-label=\"替换单位ID\"]')")
+    assert preserved,'Switching to workbench remounted the active page'
+    assert window.evaluate_js("localStorage.getItem('war3-interface-mode') === 'workbench'")
+    # Ensure sidebar is expanded so all 18 nav links are visible
+    if window.evaluate_js("document.documentElement.dataset.workbenchSidebar === 'collapsed'"):
+        window.evaluate_js("document.querySelector('[data-testid=\"workbench-sidebar-toggle\"]').click()")
+        wait("document.documentElement.dataset.workbenchSidebar === 'expanded'")
+    ids=window.evaluate_js("Array.from(document.querySelectorAll('[data-workbench-page]')).map(x => x.dataset.workbenchPage)")
+    assert len(ids) == 18, ids
+    pages=[]
+    for page_id in ids:
+        window.evaluate_js(f"document.querySelector('[data-workbench-page=\"{page_id}\"]').click()")
+        wait(f"document.querySelector('[data-testid=\"stage\"]').dataset.page === '{page_id}' && Boolean(document.querySelector('[data-page-view=\"{page_id}\"]')?.querySelector('button,input,select,textarea'))")
+        pages.append(window.evaluate_js(_PAGE_PROBE))
+    assert all(p['ready'] and p['controls']>0 and p['bodyWidth']<=p['viewportWidth'] for p in pages),pages
+    # Toggle console and sidebar collapse and verify layout remains clean
+    window.evaluate_js("document.querySelector('[data-testid=\"workbench-console-toggle\"]').click()")
+    window.evaluate_js("document.querySelector('[data-testid=\"workbench-sidebar-toggle\"]').click()")
+    time.sleep(.15)
+    assert window.evaluate_js("document.body.scrollWidth <= innerWidth")
+    window.evaluate_js("document.querySelector('[data-testid=\"workbench-sidebar-toggle\"]').click()")
+    window.evaluate_js("document.querySelector('[data-testid=\"workbench-console-toggle\"]').click()")
+    window.evaluate_js("document.querySelector('[data-workbench-page=\"elephant\"]').click()")
+    wait("Boolean(document.querySelector('input[aria-label=\"替换单位ID\"]'))")
+    window.evaluate_js("window.__interfaceInput = document.querySelector('input[aria-label=\"替换单位ID\"]'); document.querySelector('[data-testid=\"interface-switch\"]').click()")
+    wait("document.documentElement.dataset.interface === 'modern' && Boolean(document.querySelector('[data-testid=\"chapter-elephant\"]'))")
+    assert window.evaluate_js("window.__interfaceInput === document.querySelector('input[aria-label=\"替换单位ID\"]')")
+    return dict(ok=True,pages=pages,active_page_preserved=True,preference_saved=True,sidebar_and_console_toggled=True,returned_to_modern=True)
+
+
 def _run_desktop(args, startup_log) -> int:
     from war3_desktop_startup import configure_rendering, DesktopStartupMonitor, frontend_file_url
     configure_rendering(args.safe_render)
@@ -250,7 +294,7 @@ def _run_desktop(args, startup_log) -> int:
             else:
                 raise RuntimeError('Desktop frontend did not become ready')
             initial_interface=window.evaluate_js("document.documentElement.dataset.interface")
-            if initial_interface in ('classic','legacy19'):
+            if initial_interface in ('classic','legacy19','workbench'):
                 window.evaluate_js("document.querySelector('[data-testid=\"interface-switch\"]').click()")
                 time.sleep(.2)
             report['dom'] = window.evaluate_js("""(() => ({
@@ -282,16 +326,22 @@ def _run_desktop(args, startup_log) -> int:
             state=bridge_api.port.value('state');marker=object();state['interface_check_marker']=marker
             report['classic_interface']=_check_classic_interface(window)
             report['legacy19_interface']=_check_legacy19_interface(window)
+            report['workbench_interface']=_check_workbench_interface(window)
             assert bridge_api.port.value('state') is state and state.pop('interface_check_marker') is marker
             report['ok'] = bool(report['dom']['bridgeReady'] and report['dom']['controls'] > 10)
         except Exception as exc:
             import traceback
             report['error'] = traceback.format_exc()
         finally:
-            if initial_interface in ('classic','modern','legacy19'):
+            if initial_interface in ('classic','modern','legacy19','workbench'):
                 try:
                     if window.evaluate_js('document.documentElement.dataset.interface')!=initial_interface:
-                        window.evaluate_js("document.querySelector('[data-testid=\"interface-legacy19\"]').click()" if initial_interface=='legacy19' else "document.querySelector('[data-testid=\"interface-switch\"]').click()")
+                        if initial_interface=='legacy19':
+                            window.evaluate_js("document.querySelector('[data-testid=\"interface-legacy19\"]').click()")
+                        elif initial_interface=='workbench':
+                            window.evaluate_js("document.querySelector('[data-testid=\"interface-workbench\"]').click()")
+                        else:
+                            window.evaluate_js("document.querySelector('[data-testid=\"interface-switch\"]').click()")
                 except Exception:pass
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf8')

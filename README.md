@@ -8,6 +8,8 @@
 
 2026-12-02 更新加入经典版任务区域的镜头跳转，并修复官方战役章节读取、远距离复制落点和部分技能。
 
+2026-12-10 更新新增第四套「工作台界面」（现代暗黑侧边栏布局，保留原有三套界面并支持随时无损切换），并修复经典版 1.29「ID 检索」缺失英雄专有名、多级科技名、中文说明与 200 条截断问题。
+
 - [正式发布与下载](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.8-fullclone-r37)
 - [Windows x64 单文件 EXE](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37.exe) · [完整源码 ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37-source.zip)
 - [源码目录](source-v2.2.8/) · [更新说明](releases/v2.2.8-R37/R37_CHANGELOG_ZH.md) · [SHA-256 校验](releases/v2.2.8-R37/SHA256SUMS-R37.txt)

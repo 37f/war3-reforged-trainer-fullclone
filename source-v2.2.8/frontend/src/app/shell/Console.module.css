@@ -10,6 +10,14 @@
 :global(html:is([data-interface='classic'], [data-interface='legacy19'])) .frame,
 :global(html:is([data-interface='classic'], [data-interface='legacy19'])) .stage { background: #e7e7e7; box-shadow: none; }
 :global(html:is([data-interface='classic'], [data-interface='legacy19'])) .stage::after { display: none; }
+:global(html[data-interface='workbench']) .frame { width: 112px; height: 112px; border-radius: 10px; border: 1px solid #263248; background: #0c111b; box-shadow: none; }
+@media (max-height: 620px) {
+  :global(html[data-interface='workbench']) .frame { width: 42px; height: 42px; border-radius: 6px; }
+}
+:global(html[data-interface='workbench']) .stage { border-radius: 7px; background: radial-gradient(circle at 50% 30%, #1d2b44, #0d1320 78%); }
+:global(html[data-interface='workbench']) .stage::after { background: radial-gradient(85% 55% at 50% 112%, rgba(56, 189, 248, 0.24), transparent 72%); }
+:global(html[data-interface='workbench']) .info,
+:global(html[data-interface='workbench']) .card { border-left-color: #1f293c; box-shadow: none; }
 
 /* Portrait and unit info: the part that depends on the game, and the part the fog covers. */
 .unitArea {

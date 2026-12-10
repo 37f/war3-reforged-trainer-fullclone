@@ -4,42 +4,65 @@ import { api } from '../../lib/api'
 import { useSystem } from './system'
 import { choice, readViewValue, writeViewValue } from './viewMemory'
 
-type Mode = 'modern' | 'classic' | 'legacy19'
+export type InterfaceMode = 'modern' | 'classic' | 'legacy19' | 'workbench'
+const MODES: InterfaceMode[] = ['modern', 'classic', 'legacy19', 'workbench']
+const isMode = (value: unknown): value is InterfaceMode => typeof value === 'string' && (MODES as string[]).includes(value)
+
 const KEY = 'war3-interface-mode'
-function initialMode(): Mode {
-  try { const mode = localStorage.getItem(KEY); return mode === 'classic' || mode === 'legacy19' ? mode : 'modern' } catch { return 'modern' }
+const SIDEBAR_KEY = 'war3-workbench-sidebar'
+const CONSOLE_KEY = 'war3-workbench-console'
+
+function initialMode(): InterfaceMode {
+  try { const mode = localStorage.getItem(KEY); return isMode(mode) ? mode : 'modern' } catch { return 'modern' }
 }
+function readFlag(key: string): boolean {
+  try { return localStorage.getItem(key) === '1' } catch { return false }
+}
+function applyWorkbenchPrefs(sidebarCollapsed: boolean, consoleCollapsed: boolean) {
+  document.documentElement.dataset.workbenchSidebar = sidebarCollapsed ? 'collapsed' : 'expanded'
+  document.documentElement.dataset.workbenchConsole = consoleCollapsed ? 'collapsed' : 'expanded'
+}
+
 const initial = initialMode()
+const initialSidebarCollapsed = readFlag(SIDEBAR_KEY)
+const initialConsoleCollapsed = readFlag(CONSOLE_KEY)
 const editionKey = 'game-edition'
 const initialEdition = readViewValue<GameEdition>(editionKey, 'reforged', choice(['reforged', 'legacy']))
 document.documentElement.dataset.interface = initial
+applyWorkbenchPrefs(initialSidebarCollapsed, initialConsoleCollapsed)
 let revision = 0
-function remember(mode: Mode) {
+function remember(mode: InterfaceMode) {
   document.documentElement.dataset.interface = mode
   try { localStorage.setItem(KEY, mode) } catch { /* storage may be unavailable */ }
 }
 
 // Layout changes retain the session. Edition changes switch the backend.
 export const useInterface = create<{
-  mode: Mode
+  mode: InterfaceMode
   gameEdition: GameEdition
   switchingEdition: boolean
-  choose(mode: Mode): void
+  workbenchSidebarCollapsed: boolean
+  workbenchConsoleCollapsed: boolean
+  choose(mode: InterfaceMode): void
   chooseEdition(edition: GameEdition): Promise<void>
   syncGameEdition(edition: GameEdition): void
   toggle(): void
+  toggleWorkbenchSidebar(): void
+  toggleWorkbenchConsole(): void
   hydrate(): () => void
 }>()((set, get) => ({
   mode: initial,
   gameEdition: initialEdition,
   switchingEdition: false,
+  workbenchSidebarCollapsed: initialSidebarCollapsed,
+  workbenchConsoleCollapsed: initialConsoleCollapsed,
   hydrate() {
     let active = true
     const started = revision
     const load = async () => {
       try {
         const result = await window.pywebview?.api?.get_interface_mode?.()
-        if (active && started === revision && result?.success && ['classic', 'modern', 'legacy19'].includes(result.mode)) {
+        if (active && started === revision && result?.success && isMode(result.mode)) {
           const edition = result.gameEdition === 'legacy' ? 'legacy' : 'reforged'
           remember(result.mode)
           writeViewValue(editionKey, edition)
@@ -54,6 +77,18 @@ export const useInterface = create<{
   toggle() {
     const mode = get().mode === 'modern' ? 'classic' : 'modern'
     get().choose(mode)
+  },
+  toggleWorkbenchSidebar() {
+    const next = !get().workbenchSidebarCollapsed
+    applyWorkbenchPrefs(next, get().workbenchConsoleCollapsed)
+    try { localStorage.setItem(SIDEBAR_KEY, next ? '1' : '0') } catch { /* storage may be unavailable */ }
+    set({ workbenchSidebarCollapsed: next })
+  },
+  toggleWorkbenchConsole() {
+    const next = !get().workbenchConsoleCollapsed
+    applyWorkbenchPrefs(get().workbenchSidebarCollapsed, next)
+    try { localStorage.setItem(CONSOLE_KEY, next ? '1' : '0') } catch { /* storage may be unavailable */ }
+    set({ workbenchConsoleCollapsed: next })
   },
   async chooseEdition(gameEdition) {
     if (get().switchingEdition || get().gameEdition === gameEdition) return

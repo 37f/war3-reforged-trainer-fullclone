@@ -10,6 +10,8 @@ Based on the original v2.2.8 trainer, this release detects Classic 1.29.2.9231 a
 
 The December 2, 2026 update adds quest-region camera navigation in Classic and fixes stock campaign detection, long-distance clone placement, and several spell shortcuts.
 
+The December 10, 2026 update adds a fourth "Workbench" dark-sidebar interface (keeping all three existing layouts switchable without remounting) and fixes Classic 1.29 ID catalog search (restoring hero proper names, multi-level upgrade names, descriptions, categories, alias matching, and full listing beyond 200 entries).
+
 - [Release and downloads](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.8-fullclone-r37)
 - [Windows x64 executable](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37.exe) · [Complete source ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.8-fullclone-r37/War3ReforgedTrainer-v2.2.8-FullClone-R37-source.zip)
 - [Browse source](source-v2.2.8/) · [Release notes in Chinese](releases/v2.2.8-R37/R37_CHANGELOG_ZH.md) · [SHA-256 checksums](releases/v2.2.8-R37/SHA256SUMS-R37.txt)

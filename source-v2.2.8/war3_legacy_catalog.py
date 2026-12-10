@@ -98,6 +98,120 @@ def _plain(text):
     return ' '.join(text.replace('|n',' ').replace('|N',' ').split())
 
 
+def _plain_multiline(text):
+    text=re.sub(r'\|[cC][a-fA-F0-9]{8}|\|[rR]','',text)
+    lines=[' '.join(part.split()) for part in re.split(r'\|[nN]',text)]
+    return '\n'.join(lines).strip()
+
+
+def _slk_rows(raw,header):
+    x=y=0
+    cols={}
+    rows={}
+    for line in _text(raw).splitlines():
+        if not line.startswith('C;'):continue
+        coords,separator,value=line.partition(';K')
+        for field in coords.split(';')[1:]:
+            if field.startswith('X') and field[1:].isdigit():x=int(field[1:])
+            if field.startswith('Y') and field[1:].isdigit():y=int(field[1:])
+        if not separator:continue
+        value=value.strip().strip('"')
+        if y==1:cols[x]=value.casefold()
+        elif y>1:rows.setdefault(y,{})[x]=value
+    key_col=next((col for col,name in cols.items() if name==header.casefold()),None)
+    if key_col is None:return {}
+    result={}
+    for row in rows.values():
+        code=row.get(key_col,'')
+        if not RAW.fullmatch(code):continue
+        result[code]={cols[col]:val for col,val in row.items() if col in cols}
+    return result
+
+
+def _csv_values(value):
+    try:
+        return [part for part in next(csv.reader([value],skipinitialspace=True),[]) if part is not None]
+    except csv.Error:
+        return [value]
+
+
+def _string_records(raw):
+    code=None
+    result={}
+    for line in _text(raw).splitlines():
+        line=line.strip()
+        if not line or line.startswith('//'):continue
+        if line.startswith('[') and line.endswith(']'):
+            code=line[1:-1]
+        elif code and RAW.fullmatch(code):
+            key,eq,value=line.partition('=')
+            if not eq:continue
+            field=key.strip().casefold()
+            if field not in ('name','propernames','editorsuffix','ubertip','description','tip'):continue
+            entry=result.setdefault(code,{})
+            if field in ('name','propernames','ubertip','tip'):
+                vals=[v for v in _csv_values(value) if v.strip()]
+                if vals:entry[field]=vals
+            else:
+                cleaned=value.strip().strip('"')
+                if cleaned:entry[field]=cleaned
+    return result
+
+
+_PLACEHOLDER=re.compile(r'<([A-Za-z0-9]{4}),([A-Za-z0-9_]+)(?:,(%|\.\d+))?>')
+
+
+def _format_slk_value(raw_value,fmt):
+    raw_value=raw_value.strip()
+    if not raw_value:return None
+    try:
+        num=float(raw_value)
+    except ValueError:
+        return raw_value
+    if fmt=='%':
+        num*=100.0
+        return str(int(round(num))) if abs(num-round(num))<1e-6 else f'{num:.1f}'.rstrip('0').rstrip('.')
+    if fmt and fmt.startswith('.') and fmt[1:].isdigit():
+        return f'{num:.{int(fmt[1:])}f}'
+    return str(int(round(num))) if abs(num-round(num))<1e-6 else f'{num:g}'
+
+
+def _resolve_tooltip(text,slk_all):
+    partial=False
+    def replace(match):
+        nonlocal partial
+        code,field,fmt=match.group(1),match.group(2).casefold(),match.group(3)
+        row=slk_all.get(code)
+        val=row.get(field) if row else None
+        if val is None and field.endswith('1'):
+            val=row.get(field[:-1]) if row else None
+        formatted=_format_slk_value(val,fmt) if val is not None else None
+        if formatted is None:
+            partial=True
+            return match.group(0)
+        return formatted
+    resolved=_PLACEHOLDER.sub(replace,text)
+    return _plain_multiline(resolved),partial
+
+
+_ITEM_CLASSES={
+    'permanent':('永久物品','Permanent'),
+    'charged':('充能物品','Charged'),
+    'powerup':('增益物品','Power Up'),
+    'artifact':('神器','Artifact'),
+    'purchasable':('可购买物品','Purchasable'),
+    'campaign':('战役物品','Campaign'),
+    'miscellaneous':('其他物品','Miscellaneous'),
+}
+_UPGRADE_RACES={
+    'human':('人类','Human'),
+    'orc':('兽人','Orc'),
+    'undead':('亡灵','Undead'),
+    'nightelf':('暗夜精灵','Night Elf'),
+    'naga':('娜迦','Naga'),
+}
+
+
 def _names(raw):
     code=None
     result={}
@@ -133,6 +247,119 @@ def stock_catalog(folder):
                 if raw:names.update(_names(raw))
     if not all(ids.values()):raise ValueError('游戏安装未提供完整的经典版对象资料。')
     return {kind:{code:names.get(code,code) for code in sorted(codes)} for kind,codes in ids.items()}
+
+
+@lru_cache(2)
+def stock_catalog_details(folder):
+    """Read complete Legacy 1.29 object metadata (names, proper names, suffixes, tooltips, categories)."""
+    slk={name:{} for name in TABLES}
+    unit_balance={}
+    unit_weapons={}
+    strings={}
+    for filename in ARCHIVES:
+        path=Path(folder)/filename
+        if not path.is_file():continue
+        with Archive(path) as archive:
+            for kind,(table,header,*_) in TABLES.items():
+                for prefix in ('Units\\','Custom_V1\\Units\\'):
+                    raw=archive.read(prefix+table)
+                    if not raw:continue
+                    for code,row in _slk_rows(raw,header).items():
+                        slk[kind].setdefault(code,{}).update(row)
+            for target,table,header in ((unit_balance,'Units\\UnitBalance.slk','unitbalanceid'),
+                                        (unit_weapons,'Units\\UnitWeapons.slk','unitweapid')):
+                raw=archive.read(table)
+                if raw:
+                    for code,row in _slk_rows(raw,header).items():
+                        target.setdefault(code,{}).update(row)
+            listing=archive.read('(listfile)')
+            if not listing:continue
+            for member in sorted(set(_text(listing).splitlines()),key=str.casefold):
+                normalized=member.replace('/','\\')
+                if not STRING_FILE.fullmatch(normalized) and normalized.casefold()!='units\\itemstrings.txt':continue
+                raw=archive.read(normalized)
+                if not raw:continue
+                for code,fields in _string_records(raw).items():
+                    strings.setdefault(code,{}).update(fields)
+    if not all(slk.values()):raise ValueError('游戏安装未提供完整的经典版对象资料。')
+
+    # Unified SLK map for resolving <code,field> placeholders in tooltips
+    slk_all={}
+    for bucket in (slk['units'],unit_balance,unit_weapons,slk['items'],slk['abilities'],slk['tech']):
+        for code,row in bucket.items():
+            slk_all.setdefault(code,{}).update(row)
+
+    result={}
+    for kind in TABLES:
+        entries={}
+        for code in sorted(slk[kind]):
+            row=slk[kind][code]
+            rec=strings.get(code,{})
+            raw_names=[_plain(v) for v in rec.get('name',[]) if _plain(v)]
+            uniq_names=list(dict.fromkeys(raw_names))
+            propernames=tuple(dict.fromkeys(_plain(v) for v in rec.get('propernames',[]) if _plain(v)))
+            suffix=_plain(rec.get('editorsuffix',''))
+            base_name=' / '.join(uniq_names) if kind=='tech' else (uniq_names[0] if uniq_names else '')
+            if kind=='units' and len(propernames)==1:
+                display=f'{propernames[0]} {suffix}'.strip() if suffix else propernames[0]
+            elif base_name:
+                display=f'{base_name} {suffix}'.strip() if suffix and suffix not in base_name else base_name
+            else:
+                display=''
+
+            raw_tips=[v for v in rec.get('ubertip',[]) if v.strip()]
+            desc_text=''
+            partial=False
+            if raw_tips:
+                resolved_levels=[]
+                for idx,tip in enumerate(raw_tips,1):
+                    text,part=_resolve_tooltip(tip,slk_all)
+                    partial=partial or part
+                    if text and text not in resolved_levels:
+                        resolved_levels.append(text)
+                if len(resolved_levels)==1:
+                    desc_text=resolved_levels[0]
+                elif resolved_levels:
+                    desc_text='\n'.join(f'{i}级 - {line}' for i,line in enumerate(resolved_levels,1))
+            if not desc_text and rec.get('description'):
+                desc_text,partial=_resolve_tooltip(rec['description'],slk_all)
+            if not desc_text and rec.get('tip'):
+                tips=[_plain(v) for v in rec['tip'] if _plain(v)]
+                desc_text=' / '.join(dict.fromkeys(tips))
+
+            comment=(row.get('comment(s)') or row.get('comment') or row.get('comments') or '').strip()
+            max_level=None
+            if kind=='units':
+                bal=unit_balance.get(code,{})
+                if code[0].isupper():cat_zh,cat_en='英雄','Hero'
+                elif bal.get('isbldg')=='1':cat_zh,cat_en='建筑','Building'
+                else:cat_zh,cat_en='单位','Unit'
+            elif kind=='items':
+                cat_zh,cat_en=_ITEM_CLASSES.get(row.get('class','').casefold(),('其他物品','Miscellaneous'))
+            elif kind=='abilities':
+                if row.get('item')=='1':cat_zh,cat_en='物品技能','Item Ability'
+                elif row.get('hero')=='1':cat_zh,cat_en='英雄技能','Hero Ability'
+                else:cat_zh,cat_en='普通技能','Normal Ability'
+            else:
+                cat_zh,cat_en=_UPGRADE_RACES.get(row.get('race','').casefold(),('其他','Other'))
+                ml=row.get('maxlevel','')
+                if ml.isdigit() and int(ml)>0:max_level=int(ml)
+
+            entries[code]=dict(
+                rawcode=code,
+                name=display,
+                base_name=base_name,
+                propernames=propernames,
+                editor_suffix=suffix,
+                comment=comment,
+                description=desc_text,
+                description_partial=partial,
+                category_zh=cat_zh,
+                category_en=cat_en,
+                max_level=max_level,
+            )
+        result[kind]=entries
+    return result
 
 
 @lru_cache(2)

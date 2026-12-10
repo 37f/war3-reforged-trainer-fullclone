@@ -260,3 +260,27 @@
 .legacyGroups .danger { flex-wrap: wrap; }
 @media (max-width: 1099px) { .legacyGroups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 849px) { .legacyGroups { grid-template-columns: minmax(0, 1fr); } }
+
+:global(html[data-interface='workbench']) .groupTitle {
+  letter-spacing: 0.02em;
+}
+:global(html[data-interface='workbench']) .groupTitle::after {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.28), transparent);
+}
+:global(html[data-interface='workbench']) .tile {
+  border-radius: 8px;
+  background: #182030;
+  border-color: #28364e;
+  box-shadow: none;
+}
+:global(html[data-interface='workbench']) .tile:hover:not(:disabled) {
+  background: #1f2a40;
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.16);
+}
+:global(html[data-interface='workbench']) .tileIcon {
+  border-radius: 7px;
+  background: linear-gradient(180deg, #212e45, #141c2c);
+  border-color: #2d3e5a;
+  box-shadow: none;
+}

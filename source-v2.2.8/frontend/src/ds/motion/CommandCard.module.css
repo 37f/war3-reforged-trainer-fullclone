@@ -4,6 +4,10 @@
 }
 :global(html[data-interface='classic']) .grid,
 :global(html[data-interface='classic']) .socket { background: #e7e7e7; box-shadow: none; border-color: #bbb; }
+:global(html[data-interface='workbench']) .grid { background: #0b0f18; border-color: #232d40; border-radius: 9px; box-shadow: none; gap: 4px; padding: 4px; }
+:global(html[data-interface='workbench']) .socket { background: #131a28; border-radius: 6px; box-shadow: inset 0 0 0 1px #1e283b; }
+:global(html[data-interface='workbench']) .cmd { background: linear-gradient(180deg, #1b2538, #131b2a); border-color: #2c3b55; border-radius: 6px; box-shadow: none; }
+:global(html[data-interface='workbench']) .cmd:hover:not(:disabled) { border-color: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.25); }
 
 .grid {
   display: grid;
