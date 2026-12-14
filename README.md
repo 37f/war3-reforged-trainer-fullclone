@@ -2,7 +2,21 @@
 
 # 魔兽争霸 III 重制版修改器 FullClone
 
-## 当前正式版 · v2.2.8 FullClone R37
+## 当前正式版 · v2.2.9 FullClone R38
+
+基于原作者 v2.2.9 与 FullClone R37 工作台版。支持经典版 1.29.2.9231 和重制版 3.0+ 自动匹配，完整保留四套界面（暗金、工作台、白色标签页、1.0.19 旧版）。
+
+- **Ctrl+X 丝滑按住拖动（P 闪跟随）**：支持单位、建筑与地面物品；重制版支持直接**选中地面物品**（经 `CSelectionWar3` 读取）或鼠标悬停地面物品直接随鼠标丝滑拖动，内置高精度斜坡地形射线求交与地图边界保护，松手、拾取或选区变化时自动停止。
+- **按住左键连点**：大象面板可开关并自定义 40–2000 毫秒间隔，仅在游戏前台客户区生效，松开即停。
+- **全屏战场工具**：新增**全屏弱化**（对全图存活敌军施加残废、减速、诅咒、精灵之火）、**全军强化**（仅对己方与友军存活单位和英雄施加嗜血术、咆哮、心灵之火）、**按住全屏秒杀**与**全屏吸怪**，自动按外交关系过滤、排除建筑与中立被动，支持迷雾自动补发。
+- **所有商城无 CD**：保留原图不变，一键生成 `-快速补货` 地图副本（`war3map.w3t` / `war3map.w3u` 首次到货等待 0 秒、每 1 秒补货，保留价格、库存上限与科技要求）。
+- 同步合入原作者 v2.2.9 英雄技能替换与回滚、全量无截断 ID 目录检索、经典版玩家名显示及任务/地图内联说明。
+
+- [正式发布与下载](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.9-fullclone-r38)
+- [Windows x64 单文件 EXE](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r38/War3ReforgedTrainer-v2.2.9-FullClone-R38.exe) · [完整源码 ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r38/War3ReforgedTrainer-v2.2.9-FullClone-R38-source.zip)
+- [源码目录](source-v2.2.9/) · [更新说明](releases/v2.2.9-R38/R38_CHANGELOG_ZH.md) · [使用说明](releases/v2.2.9-R38/FULLCLONE_2.2.9_ZH.md) · [SHA-256 校验](releases/v2.2.9-R38/SHA256SUMS-R38.txt)
+
+## 上一正式版 · v2.2.8 FullClone R37
 
 基于原作者 v2.2.8。支持经典版 1.29.2.9231 和重制版 3.0+ 自动匹配。经典版可在全局快捷键面板启用 Ctrl+Shift+K「秒杀选中单位」。本版同时收录当前地图与任务读取、队伍监视记忆和作者的旧装备随机分配部位功能。
 

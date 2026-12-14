@@ -4,7 +4,21 @@
 
 FullClone is an unofficial extension of the [original Warcraft III: Reforged Trainer](https://github.com/dc114154qq/war3-reforged-trainer).
 
-## Current release · v2.2.8 FullClone R37
+## Current release · v2.2.9 FullClone R38
+
+Based on the original v2.2.9 trainer and the FullClone R37 Workbench edition. Automatically detects Classic 1.29.2.9231 and Reforged 3.0+, retaining all four switchable layouts (Modern, Workbench, Classic Tabs, and 1.0.19).
+
+- **Smooth Hold-to-Drag (`Ctrl+X`)**: Continuous cursor-following drag for units, buildings, and ground items. On Reforged 3.0+, supports both directly selected ground items (via `CSelectionWar3`) and cursor-hovered ground items with in-process sloped terrain raycasting and map-bounds clamping; stops cleanly on release, pickup, or selection/map change.
+- **Hold Left-Click Repeat**: Opt-in auto-clicker (40–2000 ms interval) scoped strictly to the foreground game client window.
+- **Full-Map Battle Tools**: Adds **Weaken All Enemies** (Cripple, Slow, Curse, Faerie Fire), **Empower All Allies** (Bloodlust, Roar, Inner Fire on self and mutual allies only), **Hold to Kill All Enemies**, and **Pull All Enemies**, with diplomacy filtering, fog retry, and building/neutral-passive exclusion.
+- **All Shops Fast Restock**: Generates a non-destructive `-快速补货` map copy with 0s initial stock delay and 1s restock interval across all `war3map.w3t` / `war3map.w3u` shop records while preserving prices, stock max, and tech requirements.
+- Incorporates upstream v2.2.9 hero skill replacement with rollback, full untruncated ID catalogues, Classic player names, and inline quest/map notices.
+
+- [Release and downloads](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.9-fullclone-r38)
+- [Windows x64 executable](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r38/War3ReforgedTrainer-v2.2.9-FullClone-R38.exe) · [Complete source ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r38/War3ReforgedTrainer-v2.2.9-FullClone-R38-source.zip)
+- [Browse source](source-v2.2.9/) · [Release notes in Chinese](releases/v2.2.9-R38/R38_CHANGELOG_ZH.md) · [SHA-256 checksums](releases/v2.2.9-R38/SHA256SUMS-R38.txt)
+
+## Previous stable release · v2.2.8 FullClone R37
 
 Based on the original v2.2.8 trainer, this release detects Classic 1.29.2.9231 and Reforged 3.0+ automatically. Classic gains an opt-in Ctrl+Shift+K shortcut for killing selected units. Current-map and quest inspection, team monitor preferences, and the author's random equipment slot option are included.
 

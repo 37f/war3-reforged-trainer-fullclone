@@ -36,3 +36,7 @@ releases/v2.2.7-R36-Test/** -text
 # Preserve the v2.2.8 FullClone R37 source and release bytes.
 source-v2.2.8/** -text
 releases/v2.2.8-R37/** -text
+
+# Preserve the v2.2.9 FullClone R38 source and release bytes.
+source-v2.2.9/** -text
+releases/v2.2.9-R38/** -text
