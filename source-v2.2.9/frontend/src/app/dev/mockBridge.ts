@@ -401,8 +401,48 @@ const RPG_CODES = [
 
 /* ---- Handlers ------------------------------------------------------------------------ */
 
+let mockFreeShops = false
+const mockTimers = {
+  weaken: { enabled: false, interval: 10, count: 0, lastChanged: 0, error: '' },
+  fortify: { enabled: false, interval: 10, count: 0, lastChanged: 0, error: '' },
+}
+
 const handlers: Record<string, (...args: any[]) => unknown> = {
   pointer_options: () => ({ enabled:false, interval:100 }),
+  battle_timer_options: () => ({
+    weaken: { ...mockTimers.weaken },
+    fortify: { ...mockTimers.fortify },
+  }),
+  set_battle_timer: (action: 'weaken' | 'fortify', enabled: boolean, interval: number) => {
+    mockTimers[action] = {
+      enabled,
+      interval,
+      count: enabled ? 1 : mockTimers[action].count,
+      lastChanged: enabled ? 4 : mockTimers[action].lastChanged,
+      error: '',
+    }
+    return handlers.battle_timer_options()
+  },
+  shop_status: () => ({ enabled: mockFreeShops, items: mockFreeShops ? 283 : 0, units: mockFreeShops ? 14 : 0, shops: mockFreeShops ? 4 : 0 }),
+  toggle_free_shops: () => {
+    mockFreeShops = !mockFreeShops
+    return {
+      success: true,
+      enabled: mockFreeShops,
+      items: 283,
+      units: 14,
+      shops: 4,
+      skipped: 0,
+      message: mockFreeShops ? '已开启商店免费（0 元购）：物品 283 项，可雇佣单位 14 项' : '已恢复商店原价：物品 283 项，可雇佣单位 14 项',
+    }
+  },
+  reset_shop_cooldowns: () => ({
+    success: true,
+    shops: 4,
+    slots: 26,
+    changed: 6,
+    message: '已刷新 4 座商店库存冷却（恢复 6 项商品，共检查 26 项）',
+  }),
   get_system_status: status,
   get_ui_notifications: () => [],
   detect_game_edition: (pid: number | null) => ({ success: true, pid: pid ?? 4242, gameEdition: 'reforged' }),

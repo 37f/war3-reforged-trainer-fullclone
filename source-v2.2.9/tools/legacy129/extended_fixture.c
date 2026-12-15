@@ -195,6 +195,8 @@ static uint32_t battle_cast_orders[16], battle_cast_abilities[16], battle_cast_t
 static uint32_t battle_imm_orders[8], battle_imm_abilities[8];
 static uint32_t battle_target_buffs[8][8];
 static unsigned battle_target_buff_count[8];
+static uint32_t battle_target_temp_ab[8];
+static unsigned battle_berserk_removed;
 static uint32_t battle_next_caster=100;
 static struct { uint32_t type, owner, ability; int locust, alive; } battle_casters[64];
 static uint32_t __cdecl b_create(uint32_t p,int raw,float* x,float* y,float* f){
@@ -219,17 +221,29 @@ static uint32_t __cdecl b_owner(uint32_t u){
     return owning(u);
 }
 static unsigned char __cdecl b_add_ab(uint32_t u,uint32_t raw){
+    if(u<8){
+        CHECK(raw==STOCK_BERSERK_ABILITY || raw==STOCK_BERSERK_FALLBACK);
+        battle_target_temp_ab[u]=raw;
+        return 1;
+    }
     CHECK(u>=100 && u<164);
     if(raw==STOCK_CASTER_LOCUST){battle_casters[u-100].locust=1;return 1;}
     battle_casters[u-100].ability=raw;return 1;
 }
 static unsigned char __cdecl b_rem_ab(uint32_t u,uint32_t raw){
+    if(u<8){
+        CHECK((raw==STOCK_BERSERK_ABILITY || raw==STOCK_BERSERK_FALLBACK) && battle_target_temp_ab[u]==raw);
+        battle_target_temp_ab[u]=0;
+        ++battle_berserk_removed;
+        return 1;
+    }
     CHECK(u>=100 && u<164 && (raw==STOCK_PRIEST_HEAL || raw==STOCK_UNIT_ATTACK));
     return 1;
 }
 static int __cdecl b_ab_lvl(uint32_t u,uint32_t raw){
     if(u>=100 && u<164)return raw==STOCK_CASTER_LOCUST?battle_casters[u-100].locust:(battle_casters[u-100].ability==raw?1:0);
     if(u<8){
+        if(battle_target_temp_ab[u]==raw)return 1;
         for(unsigned i=0;i<battle_target_buff_count[u];++i)if(battle_target_buffs[u][i]==raw)return 1;
     }
     return 0;
@@ -260,6 +274,16 @@ static unsigned char __cdecl b_issue_target(uint32_t u,int order,uint32_t target
     return 1;
 }
 static unsigned char __cdecl b_issue_imm(uint32_t u,int order){
+    if(u<8){
+        CHECK(u==1 && order==852100 && (battle_target_temp_ab[u]==STOCK_BERSERK_ABILITY || battle_target_temp_ab[u]==STOCK_BERSERK_FALLBACK));
+        if(battle_imm_casts<8){
+            battle_imm_orders[battle_imm_casts]=(uint32_t)order;
+            battle_imm_abilities[battle_imm_casts]=battle_target_temp_ab[u];
+        }
+        ++battle_imm_casts;
+        if(battle_target_buff_count[u]<8)battle_target_buffs[u][battle_target_buff_count[u]++]=0x4262736bu;
+        return 1;
+    }
     CHECK(u>=100 && u<164 && battle_casters[u-100].alive && battle_casters[u-100].locust && order==852164);
     if(battle_refuse_once)return 0;
     if(battle_imm_casts<8){
@@ -269,6 +293,42 @@ static unsigned char __cdecl b_issue_imm(uint32_t u,int order){
     ++battle_imm_casts;
     if(battle_target_buff_count[1]<8)battle_target_buffs[1][battle_target_buff_count[1]++]=0x42726f61u;
     return 1;
+}
+
+static unsigned shop_reset_calls, shop_notify_calls, shop_free_enabled, shop_free_sold_seen;
+static int mock_reset_shop_unit(uintptr_t obj, uint32_t* shops, uint32_t* visited, uint32_t* changed) {
+    if (obj == 10001) {
+        ++shop_reset_calls;
+        ++(*shops);
+        *visited += 3;
+        *changed += 2;
+    }
+    return 0;
+}
+static int mock_collect_sold(uintptr_t obj, uint32_t* shops, uint32_t* sold, uint32_t* count, uint32_t max_sold) {
+    if (obj == 10001) {
+        ++(*shops);
+        if (*count < max_sold) sold[(*count)++] = FOOTMAN;
+    }
+    return 0;
+}
+static void mock_notify_shop(uintptr_t obj) {
+    if (obj == 10001) ++shop_notify_calls;
+}
+static int mock_shop_free(int enable, const uint32_t* sold, uint32_t sold_count,
+                          uint32_t* items_changed, uint32_t* units_changed, uint32_t* skipped) {
+    *skipped = 0;
+    if (enable) {
+        shop_free_sold_seen = (sold_count == 1 && sold[0] == FOOTMAN);
+        shop_free_enabled = 1;
+        *items_changed = 12;
+        *units_changed = sold_count;
+    } else {
+        shop_free_enabled = 0;
+        *items_changed = 12;
+        *units_changed = 1;
+    }
+    return 0;
 }
 
 static void battle_tools(void){
@@ -297,12 +357,13 @@ static void battle_tools(void){
     p=request(CLASSIC_BATTLE,0,3);
     p.kind=1;p.unit_count=p.expected_count=0;
     CHECK(legacy_battle_execute(&p,&world)==0 && p.applied==0 && p.a==0 && p.b==1 && p.c==0);
-    /* Fortify: applies 2 target buffs (Bloodlust, Inner Fire) + 1 immediate Roar ONLY to self unit 1 */
-    battle_casts=0;battle_imm_casts=0;battle_refuse_once=0;
+    /* Fortify: applies 2 target buffs (Bloodlust, Inner Fire) + Roar + self-cast Berserk ONLY to self unit 1 */
+    battle_casts=0;battle_imm_casts=0;battle_refuse_once=0;battle_berserk_removed=0;battle_target_temp_ab[1]=0;
     p=request(CLASSIC_BATTLE,0,4);
     p.kind=6;p.unit_count=p.expected_count=0;
     CHECK(legacy_battle_execute(&p,&world)==0 && p.applied==1 && p.a==1 && p.b==0 && p.c==0);
-    CHECK(battle_casts==2 && battle_imm_casts==1 && battle_imm_abilities[0]==0x4143726fu && battle_imm_orders[0]==852164);
+    CHECK(battle_casts==2 && battle_imm_casts==2 && battle_imm_abilities[0]==0x4143726fu && battle_imm_orders[0]==852164);
+    CHECK(battle_imm_abilities[1]==STOCK_BERSERK_ABILITY && battle_imm_orders[1]==852100 && battle_berserk_removed==1 && battle_target_temp_ab[1]==0);
     for(unsigned j=0;j<2;++j)CHECK(battle_cast_targets[j]==1);
     /* Re-running fortify skips already-buffed unit 1 */
     p=request(CLASSIC_BATTLE,0,5);
@@ -429,6 +490,41 @@ int main(void){
     CHECK(legacy_execute(&p,&n)==105 && camera_calls==1);
     p.expected_world=p.world;p.requested_y=NAN;
     CHECK(legacy_execute(&p,&n)==106 && camera_calls==1);
+
+    /* Classic 1.29 shop cooldown reset (Ctrl+Z & SHOP_RESET) and free shops (SHOP_FREE) */
+    n.ResetShopUnit = mock_reset_shop_unit;
+    n.CollectShopSoldUnits = mock_collect_sold;
+    n.NotifyShopUnit = mock_notify_shop;
+    n.ShopFreeToggle = mock_shop_free;
+    n.GetPlayerAlliance = b_alliance;
+    shop_reset_calls = 0; shop_notify_calls = 0; shop_free_enabled = 0; shop_free_sold_seen = 0;
+    cooldowns[1] = 4.f;
+    p = request(RESET_COOLDOWN, 0, 50);
+    p.players[0] = (PlayerRow){.slot = 0, .handle = 11, .state = 1};
+    p.players[1] = (PlayerRow){.slot = 1, .handle = 12, .state = 1};
+    p.player_count = 2;
+    CHECK(legacy_elephant_execute(&p, &n) == 0 && p.applied == 1 && cooldowns[1] == 0.f && p.a == 1 && p.b == 2 && p.c == 3 && shop_reset_calls == 1);
+    /* Ctrl+Z with no selected units still resets shops */
+    p = request(RESET_COOLDOWN, 0, 52);
+    p.unit_count = 0; p.expected_count = 0;
+    p.players[0] = (PlayerRow){.slot = 0, .handle = 11, .state = 1};
+    p.player_count = 1;
+    CHECK(legacy_elephant_execute(&p, &n) == 0 && p.applied == 0 && p.a == 1 && p.b == 2 && shop_reset_calls == 2);
+    /* Standalone SHOP_RESET */
+    p = request(SHOP_RESET, 0, 54);
+    p.players[0] = (PlayerRow){.slot = 0, .handle = 11, .state = 1};
+    p.player_count = 1;
+    CHECK(legacy_shop_execute(&p, &n) == 0 && p.applied == 1 && p.a == 1 && p.b == 2 && p.c == 3);
+    /* SHOP_FREE enable -> disable */
+    p = request(SHOP_FREE, 0, 56); p.kind = 1;
+    p.players[0] = (PlayerRow){.slot = 0, .handle = 11, .state = 1};
+    p.player_count = 1;
+    CHECK(legacy_shop_execute(&p, &n) == 0 && shop_free_enabled == 1 && shop_free_sold_seen == 1 && p.a == 12 && p.b == 1 && p.c == 1 && shop_notify_calls == 1);
+    p = request(SHOP_FREE, 0, 58); p.kind = 0;
+    p.players[0] = (PlayerRow){.slot = 0, .handle = 11, .state = 1};
+    p.player_count = 1;
+    CHECK(legacy_shop_execute(&p, &n) == 0 && shop_free_enabled == 0 && p.a == 12 && p.b == 1 && shop_notify_calls == 2);
+
     printf("{\"suite\":\"extended\",\"assertions\":%u,\"failures\":%u,\"game_attached\":false}\n",checks,failures);
     return failures ? 1 : 0;
 }

@@ -9,7 +9,7 @@ import subprocess
 SOURCE = Path(__file__).resolve().parent
 CORE = ('legacy_core.c', 'legacy_clone.c', 'legacy_battle.c', 'legacy_elephant.c',
         'legacy_extensions.c', 'legacy_classic.c', 'legacy_diplomacy.c', 'legacy_extended_elephant.c',
-        'legacy_world_items.c', 'legacy_pending.c', 'legacy_classic_spells.c')
+        'legacy_world_items.c', 'legacy_pending.c', 'legacy_classic_spells.c', 'legacy_shop.c')
 
 
 def main():

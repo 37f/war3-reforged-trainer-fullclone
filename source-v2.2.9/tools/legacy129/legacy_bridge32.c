@@ -20,6 +20,258 @@ static uint32_t (__cdecl *item_widget_class)(void);
 static uintptr_t (__attribute__((thiscall)) *game_handle_manager)(uintptr_t);
 static uint32_t (__attribute__((thiscall)) *item_widget_handle)(uintptr_t,uintptr_t,int);
 
+#define SHOP_VT_SELL_ITEM_RVA      0xb1bc88u
+#define SHOP_VT_SELL_ITEM_DYN_RVA  0xb1bfd8u
+#define SHOP_VT_SELL_UNIT_RVA      0xb1b5e0u
+#define SHOP_VT_SELL_UNIT_DYN_RVA  0xb1b934u
+#define SHOP_TIMER_STOP_RVA        0x3fbbd0u
+#define SHOP_ABILITY_NOTIFY_UI_RVA 0x6e070u
+#define SHOP_ITEM_DATA_RVA         0xd3f270u
+#define SHOP_UNIT_DATA_RVA         0xd3e8d8u
+#define SHOP_BACKUP_MAX            4096u
+
+typedef struct {
+    uintptr_t node;
+    uint32_t rawcode;
+    int32_t gold;
+    int32_t lumber;
+    uint32_t kind;
+} LegacyShopBackup;
+
+static uintptr_t shop_module_base;
+static LegacyShopBackup shop_backups[SHOP_BACKUP_MAX];
+static uint32_t shop_backup_count;
+static int shop_free_active;
+static uint32_t shop_state_nonce, shop_state_world;
+
+static void shop_observe(uint32_t nonce, uint32_t world) {
+    if (nonce == shop_state_nonce && world == shop_state_world) return;
+    shop_backup_count = 0;
+    shop_free_active = 0;
+    shop_state_nonce = nonce;
+    shop_state_world = world;
+}
+
+static int shop_readable(uintptr_t addr, size_t size) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!addr || VirtualQuery((const void*)addr, &mbi, sizeof(mbi)) != sizeof(mbi)) return 0;
+    if (mbi.State != MEM_COMMIT) return 0;
+    uintptr_t start = (uintptr_t)mbi.BaseAddress;
+    if (addr < start || addr + size < addr || addr + size > start + mbi.RegionSize) return 0;
+    return !(mbi.Protect & PAGE_NOACCESS) && !(mbi.Protect & PAGE_GUARD);
+}
+
+static int shop_kind_for_vtable(uintptr_t vt) {
+    uintptr_t base = shop_module_base;
+    if (!base) return 0;
+    if (vt == base + SHOP_VT_SELL_ITEM_RVA || vt == base + SHOP_VT_SELL_ITEM_DYN_RVA) return 1;
+    if (vt == base + SHOP_VT_SELL_UNIT_RVA || vt == base + SHOP_VT_SELL_UNIT_DYN_RVA) return 2;
+    return 0;
+}
+
+static int reset_shop_unit(uintptr_t unit_obj, uint32_t* shops_found, uint32_t* slots_visited, uint32_t* slots_changed) {
+    if (!unit_obj || !shop_module_base || !decode_link) return 0;
+    void (__attribute__((thiscall)) *stop_timer)(uintptr_t) = (void*)(shop_module_base + SHOP_TIMER_STOP_RVA);
+    void (__attribute__((thiscall)) *notify_ui)(uintptr_t) = (void*)(shop_module_base + SHOP_ABILITY_NOTIFY_UI_RVA);
+    uintptr_t seen[512];
+    uint32_t visited = 0;
+    uint32_t* pair = (uint32_t*)(unit_obj + 0x3e8);
+    uintptr_t ability = ((*pair & pair[1]) == 0xffffffffu) ? 0 : decode_link(pair);
+    while (ability) {
+        if (visited >= 512) break;
+        for (uint32_t i = 0; i < visited; ++i) if (seen[i] == ability) return 0;
+        seen[visited++] = ability;
+        if (shop_readable(ability, 0x480)) {
+            uintptr_t vt = *(const uintptr_t*)ability;
+            if (shop_kind_for_vtable(vt)) {
+                void (__attribute__((thiscall)) *notify_slot)(uintptr_t, int) = (void*)((const uintptr_t*)vt)[209];
+                uint32_t shop_slots = 0;
+                for (int s = 0; s < 12; ++s) {
+                    uint32_t rawcode = *(const uint32_t*)(ability + 0xd0 + (uintptr_t)s * 4u);
+                    if (!rawcode) continue;
+                    uintptr_t slot_stock = ability + 0x104 + (uintptr_t)s * 0x10u;
+                    float cur = *(const float*)(slot_stock + 4u);
+                    float mx = *(const float*)(slot_stock + 0xcu);
+                    if (!isfinite(mx) || !(mx > 0.f) || mx > 10000.f) continue;
+                    uintptr_t stock_vt = *(const uintptr_t*)slot_stock;
+                    if (!shop_readable(stock_vt, 4u)) continue;
+                    void (__attribute__((thiscall)) *set_val)(uintptr_t, const float*, int) = (void*)((const uintptr_t*)stock_vt)[0];
+                    uint32_t* fl_ptr = (uint32_t*)(ability + 0x9c + (uintptr_t)s * 4u);
+                    uint32_t fl = *fl_ptr;
+                    int needed = ((fl & 1u) != 0u) || !isfinite(cur) || cur + 0.001f < mx;
+                    stop_timer(ability + 0x1c8 + (uintptr_t)s * 0x1cu);
+                    stop_timer(ability + 0x31c + (uintptr_t)s * 0x1cu);
+                    *fl_ptr = fl & ~1u;
+                    float target = mx;
+                    set_val(slot_stock, &target, 1);
+                    if (notify_slot) notify_slot(ability, s);
+                    ++(*slots_visited);
+                    ++shop_slots;
+                    if (needed) ++(*slots_changed);
+                }
+                if (shop_slots) {
+                    ++(*shops_found);
+                    notify_ui(ability);
+                }
+            }
+        }
+        pair = (uint32_t*)(ability + 0x24);
+        ability = ((*pair & pair[1]) == 0xffffffffu) ? 0 : decode_link(pair);
+    }
+    return 0;
+}
+
+static int collect_shop_sold_units(
+    uintptr_t unit_obj,
+    uint32_t* shops_found,
+    uint32_t* sold_units,
+    uint32_t* sold_count,
+    uint32_t max_sold
+) {
+    if (!unit_obj || !shop_module_base || !decode_link) return 0;
+    uintptr_t seen[512];
+    uint32_t visited = 0;
+    uint32_t* pair = (uint32_t*)(unit_obj + 0x3e8);
+    uintptr_t ability = ((*pair & pair[1]) == 0xffffffffu) ? 0 : decode_link(pair);
+    while (ability) {
+        if (visited >= 512) break;
+        for (uint32_t i = 0; i < visited; ++i) if (seen[i] == ability) return 0;
+        seen[visited++] = ability;
+        if (shop_readable(ability, 0x480)) {
+            int skind = shop_kind_for_vtable(*(const uintptr_t*)ability);
+            if (skind) {
+                ++(*shops_found);
+                if (skind == 2) {
+                    for (int s = 0; s < 12; ++s) {
+                        uint32_t rc = *(const uint32_t*)(ability + 0xd0 + (uintptr_t)s * 4u);
+                        if (!rc) continue;
+                        int dup = 0;
+                        for (uint32_t k = 0; k < *sold_count; ++k) {
+                            if (sold_units[k] == rc) { dup = 1; break; }
+                        }
+                        if (!dup && *sold_count < max_sold) sold_units[(*sold_count)++] = rc;
+                    }
+                }
+            }
+        }
+        pair = (uint32_t*)(ability + 0x24);
+        ability = ((*pair & pair[1]) == 0xffffffffu) ? 0 : decode_link(pair);
+    }
+    return 0;
+}
+
+static void notify_shop_unit(uintptr_t unit_obj) {
+    if (!unit_obj || !shop_module_base || !decode_link) return;
+    void (__attribute__((thiscall)) *notify_ui)(uintptr_t) = (void*)(shop_module_base + SHOP_ABILITY_NOTIFY_UI_RVA);
+    uintptr_t seen[512];
+    uint32_t visited = 0;
+    uint32_t* pair = (uint32_t*)(unit_obj + 0x3e8);
+    uintptr_t ability = ((*pair & pair[1]) == 0xffffffffu) ? 0 : decode_link(pair);
+    while (ability) {
+        if (visited >= 512) break;
+        for (uint32_t i = 0; i < visited; ++i) if (seen[i] == ability) return;
+        seen[visited++] = ability;
+        if (shop_readable(ability, 0x480) && shop_kind_for_vtable(*(const uintptr_t*)ability)) {
+            notify_ui(ability);
+        }
+        pair = (uint32_t*)(ability + 0x24);
+        ability = ((*pair & pair[1]) == 0xffffffffu) ? 0 : decode_link(pair);
+    }
+}
+
+static int shop_zero_table_32(
+    uintptr_t table_addr,
+    uint32_t kind,
+    const uint32_t* filter_codes,
+    uint32_t filter_count,
+    uint32_t* changed_out
+) {
+    if (!shop_readable(table_addr + 0x18u, 0x10u)) return 103;
+    uintptr_t buckets = *(const uintptr_t*)(table_addr + 0x18u);
+    uint32_t mask = *(const uint32_t*)(table_addr + 0x24u);
+    if (mask == 0xffffffffu || !buckets) return 0;
+    if (mask > 0x10000u || !shop_readable(buckets, (size_t)(mask + 1u) * 12u)) return 103;
+    for (uint32_t b = 0; b <= mask; ++b) {
+        uintptr_t bucket = buckets + (uintptr_t)b * 12u;
+        int32_t link_off = *(const int32_t*)bucket;
+        if (link_off < 0 || link_off > 0x1000) continue;
+        uintptr_t node = *(const uintptr_t*)(bucket + 8u);
+        for (uint32_t g = 0; (int32_t)node > 0 && !(node & 1u) && g < 2048u; ++g) {
+            if (!shop_readable(node, 0x28u) || !shop_readable(node + (uintptr_t)link_off + 4u, 4u)) break;
+            uint32_t rawcode = *(const uint32_t*)(node + 0x14u);
+            uintptr_t next = *(const uintptr_t*)(node + (uintptr_t)link_off + 4u);
+            if (rawcode) {
+                int match = (filter_codes == 0);
+                if (!match) {
+                    for (uint32_t k = 0; k < filter_count; ++k) {
+                        if (filter_codes[k] == rawcode) { match = 1; break; }
+                    }
+                }
+                if (match) {
+                    int32_t* gold_p = (int32_t*)(node + 0x20u);
+                    int32_t* lumber_p = (int32_t*)(node + 0x24u);
+                    int32_t gold = *gold_p, lumber = *lumber_p;
+                    if ((gold != 0 || lumber != 0) && shop_backup_count < SHOP_BACKUP_MAX) {
+                        shop_backups[shop_backup_count++] = (LegacyShopBackup){ node, rawcode, gold, lumber, kind };
+                        *gold_p = 0;
+                        *lumber_p = 0;
+                        ++(*changed_out);
+                    }
+                }
+            }
+            node = next;
+        }
+    }
+    return 0;
+}
+
+static int shop_free_toggle(
+    int enable,
+    const uint32_t* sold_units,
+    uint32_t sold_count,
+    uint32_t* items_changed,
+    uint32_t* units_changed,
+    uint32_t* skipped
+) {
+    *items_changed = 0;
+    *units_changed = 0;
+    *skipped = 0;
+    if (!shop_module_base) return 103;
+    if (enable) {
+        if (shop_free_active) {
+            for (uint32_t i = 0; i < shop_backup_count; ++i) {
+                if (shop_backups[i].kind == 1u) ++(*items_changed);
+                else ++(*units_changed);
+            }
+            return 0;
+        }
+        shop_backup_count = 0;
+        int err = shop_zero_table_32(shop_module_base + SHOP_ITEM_DATA_RVA, 1u, 0, 0, items_changed);
+        if (err) return err;
+        if (sold_count) {
+            err = shop_zero_table_32(shop_module_base + SHOP_UNIT_DATA_RVA, 2u, sold_units, sold_count, units_changed);
+            if (err) return err;
+        }
+        if (shop_backup_count) shop_free_active = 1;
+        return 0;
+    }
+    if (!shop_free_active) return 0;
+    for (uint32_t i = 0; i < shop_backup_count; ++i) {
+        LegacyShopBackup row = shop_backups[i];
+        if (!shop_readable(row.node, 0x28u) || *(const uint32_t*)(row.node + 0x14u) != row.rawcode) {
+            ++(*skipped);
+            continue;
+        }
+        *(int32_t*)(row.node + 0x20u) = row.gold;
+        *(int32_t*)(row.node + 0x24u) = row.lumber;
+        if (row.kind == 1u) ++(*items_changed);
+        else ++(*units_changed);
+    }
+    shop_backup_count = 0;
+    shop_free_active = 0;
+    return 0;
+}
+
 static int can_set_simulation_rate(const Packet* p){
     /* The registered SetGameSpeed native uses the same match-mode flag. */
     uintptr_t settings=*(const uintptr_t*)((uintptr_t)p->world+0x30);
@@ -177,6 +429,11 @@ static int bind_native(uintptr_t base){
     BIND(IsUnitEnemy);BIND(SetUnitAcquireRange);BIND(IssueImmediateOrderById);BIND(IssueTargetOrderById);
     check_stock_target_order=(void*)addresses[FN_CheckStockTargetOrder];
     n.StockTargetOrderStatus=stock_target_order_status;
+    shop_module_base=base;
+    n.ResetShopUnit=reset_shop_unit;
+    n.CollectShopSoldUnits=collect_shop_sold_units;
+    n.NotifyShopUnit=notify_shop_unit;
+    n.ShopFreeToggle=shop_free_toggle;
     return 0;
 }
 static uint32_t __cdecl execute_guarded(void* arg){
@@ -187,6 +444,7 @@ static uint32_t __cdecl execute_guarded(void* arg){
     legacy_battle_observe(p->nonce,world);
     legacy_control_observe(p->nonce,world);
     legacy_owners_observe(p->nonce,world);
+    shop_observe(p->nonce,world);
     if(!world)return 104;
     p->module_base=base;p->world=world;p->player_count=*(uint32_t*)(world+0x54);
     return legacy_execute(p,&n);

@@ -22,11 +22,12 @@ EXPECTED_FORTIFY_SPELLS = (
     (0x4143626c, 0x42626c6f, 852101),  # ACbl -> Bblo: Bloodlust
     (0x4143726f, 0x42726f61, 852164),  # ACro -> Broa: Roar (immediate AoE)
     (0x41436966, 0x42696e66, 852066),  # ACif -> Binf: Inner Fire
+    (0x4149786b, 0x4262736b, 852100),  # AIxk -> Bbsk: Berserk (self-cast)
 )
 TARGET_SPELL_BY_ORDER = {
     order: (ability, buff)
     for ability, buff, order in EXPECTED_WEAKEN_SPELLS + EXPECTED_FORTIFY_SPELLS
-    if ability != 0x4143726f
+    if ability not in (0x4143726f, 0x4149786b)
 }
 
 
@@ -39,10 +40,13 @@ def board():
     w.fogged=set()
     w.magic_immune=set()
     w.buffs={}
+    w.unit_abilities={}
+    w.reject_abilities=set()
     w.casters={}
     w.next_caster=5000
     w.casts=[]
     w.immediate_casts=[]
+    w.self_casts=[]
     w.removed_casters=[]
     w.allied_players={(1,3),(3,1)}
     sig_map=dict(battle.SIGNATURES)
@@ -83,15 +87,24 @@ def board():
         if u in w.casters:
             w.casters[u]['abilities'].add(raw)
             return 1
+        if u in w.units:
+            if raw in w.reject_abilities:return 0
+            w.unit_abilities.setdefault(u,set()).add(raw)
+            return 1
         return 0
     def rem_ab(u,raw):
         if u in w.casters:
             w.casters[u]['removed'].add(raw)
             return 1
+        if u in w.units:
+            w.unit_abilities.setdefault(u,set()).discard(raw)
+            return 1
         return 0
     def ab_lvl(u,raw):
         if u in w.casters:
             return 1 if raw in w.casters[u]['abilities'] else 0
+        if raw in w.unit_abilities.get(u,set()):
+            return 1
         return 1 if raw in w.buffs.get(u,set()) else 0
     def issue_target(u,order,target):
         st=w.casters.get(u)
@@ -103,6 +116,14 @@ def board():
         w.buffs.setdefault(target,set()).add(buff)
         return 1
     def issue_immediate(u,order):
+        if u in w.units and order==852100:
+            abs_on=w.unit_abilities.get(u,set())
+            if 0x4149786b in abs_on or 0x4162736b in abs_on:
+                used=0x4149786b if 0x4149786b in abs_on else 0x4162736b
+                w.self_casts.append((u,used,order))
+                w.buffs.setdefault(u,set()).add(0x4262736b)
+                return 1
+            return 0
         st=w.casters.get(u)
         if not st or not st['alive'] or 0x416c6f63 not in st['abilities']:return 0
         if order!=852164 or 0x4143726f not in st['abilities']:return 0
@@ -184,39 +205,61 @@ def test_enemy_weaken_casts_four_debuffs_with_fog_retry_and_cleanup(dll):
     assert len(w.removed_casters)-before_removed==4
 
 
-def test_ally_fortify_casts_three_buffs_only_on_self_and_allies(dll):
+def test_ally_fortify_casts_four_buffs_including_berserk_only_on_self_and_allies(dll):
     w=board()
     w.xy[1011]=(150.,220.)
-    # Add an allied building (excluded), a distant self unit (needs its own Roar), and a Locust dummy (excluded)
+    # Add an allied building (excluded), a distant Troll Berserker (natively has Absk), and a Locust dummy (excluded)
     w.units[1020]=dict(w.units[1001],building=True)
     w.xy[1020]=(100.,200.)
     w.units[1021]=dict(w.units[1001],level=0)
     w.xy[1021]=(1500.,1500.)
+    w.unit_abilities[1021]={0x4162736b}  # Native Troll Berserker Absk must NEVER be removed
     w.units[1022]=dict(w.units[1001],level=0)
     w.xy[1022]=(110.,210.)
     w.buffs[1022]={0x416c6f63}  # Locust dummy must never be buffed
-    # 1011 is allied (owner 3) and initially fogged (no shared vision); 1001 (100,200) Roar AoE covers 1011 (150,220)
+    # 1011 is allied (owner 3) and initially fogged (no shared vision); 1001 Roar AoE covers 1011, and self-cast Berserk works in fog!
     w.fogged.add(1011)
     res=apply(dll,w,'fortify')
-    assert res['attempted']==3 and res['changed']==2 and res['skipped']==0
-    # 2 target buffs (Bloodlust, Inner Fire) for fogged ally 1011 queued for Phase 2 (no Unholy Frenzy)
-    assert len(res['pending'])==2 and all(row[1]==1011 and (row[6]&2) for row in res['pending'])
-    # Exactly 2 Roar immediate casts: one near (100,200) covering 1001 & 1011, and one near (1500,1500) for 1021
+    assert res['attempted']==3 and res['changed']==3 and res['skipped']==0
+    # 2 target buffs (Bloodlust, Inner Fire) for fogged ally 1011 queued for Phase 2 (marked counted since Berserk already applied)
+    assert len(res['pending'])==2 and all(row[1]==1011 and (row[6]&3)==3 for row in res['pending'])
+    # Exactly 2 Roar immediate casts and 3 self-cast Berserk casts (1001, 1011, 1021)
     assert len(w.immediate_casts)==2
+    assert {u for u,_,_ in w.self_casts}=={1001,1011,1021}
+    # Temporary AIxk cleanly removed from all units; native Absk preserved on 1021
+    assert not w.unit_abilities.get(1001) and not w.unit_abilities.get(1011)
+    assert w.unit_abilities.get(1021)=={0x4162736b}
     expected_buffs={b for _,b,_ in EXPECTED_FORTIFY_SPELLS}
-    assert w.buffs[1001]==expected_buffs and w.buffs[1021]==expected_buffs and w.buffs[1011]=={0x42726f61}
+    assert w.buffs[1001]==expected_buffs and w.buffs[1021]==expected_buffs
+    assert w.buffs[1011]=={0x42726f61,0x4262736b}
     assert 0x42556866 not in w.buffs[1001]
     # Enemies (1002, 1003), neutral passive (1012), buildings (1010, 1020), hidden (1013), dead (1014), Locust (1022) untouched!
     for excluded in (1002,1003,1010,1012,1013,1014):
         assert excluded not in w.buffs
     assert w.buffs[1022]=={0x416c6f63} and 1020 not in w.buffs
-    # Fog clears on 1011 -> Phase 2 applies remaining 2 target buffs and increments changed by 1 (total 3/3)
+    # Fog clears on 1011 -> Phase 2 applies remaining 2 target buffs (already counted in Phase 1 so changed==0)
     w.fogged.remove(1011)
     retry=apply(dll,w,'weaken_retry',pending=res['pending'])
-    assert retry['changed']==1 and w.buffs[1011]==expected_buffs
+    assert retry['changed']==0 and w.buffs[1011]==expected_buffs
     # Second fortify skips all 3 friendly units
     again=apply(dll,w,'fortify')
     assert again['attempted']==0 and again['skipped']==3 and not again['pending']
+    # Fallback test: if AIxk is unavailable on a custom map, Absk is used and cleanly removed on non-Berserker units
+    w.buffs[1001].discard(0x4262736b)
+    w.reject_abilities.add(0x4149786b)
+    w.self_casts.clear()
+    fb=apply(dll,w,'fortify')
+    assert fb['attempted']==1 and fb['changed']==1 and fb['skipped']==2
+    assert w.self_casts==[(1001,0x4162736b,852100)]
+    assert 0x4262736b in w.buffs[1001] and not w.unit_abilities.get(1001)
+    # Fogged ally already having Roar + Berserk still verifies Phase 2 retry newly_changed==1
+    w.buffs[1011]={0x42726f61,0x4262736b}
+    w.fogged.add(1011)
+    p1=apply(dll,w,'fortify')
+    assert p1['attempted']==1 and p1['changed']==0 and len(p1['pending'])==2
+    w.fogged.remove(1011)
+    p2=apply(dll,w,'weaken_retry',pending=p1['pending'])
+    assert p2['changed']==1 and w.buffs[1011]==expected_buffs
 
 
 def test_enemy_defeat_includes_heroes_without_selection(dll):
@@ -645,3 +688,211 @@ def test_fast_drag_inprocess_ground_item_and_pickup_stop(dll):
     # Destructable (non-item owner_tag) cleanly ignored
     fm.u64[mgr_a+0x3c8]=dest_a; fm.u64[mgr_a+0x350]=dest_a
     assert drag_proto.read_selected_ground_item(fm,freg,fprof,player_a)==(0,0,0)
+
+
+def test_reforged_shop_cooldown_reset_and_free_shops_c_fixture(dll):
+    import war3_fullclone_shop_protocol as shop
+    w=board()
+    addr=c.addressof
+    # Add UnitResetCooldown to entries
+    cd_calls=[]
+    cb_cd=c.CFUNCTYPE(V,U)(lambda u:cd_calls.append(u)); w.callbacks.append(cb_cd)
+    w.entries['UnitResetCooldown']=Obj(name='UnitResetCooldown',signature='(Hunit;)V',handler=c.cast(cb_cd,c.c_void_p).value)
+
+    # Build minimal ObjectRegistry + 3 shops:
+    # - unit 1001 (local player 1): SellItem shop (stwp fl=1 inited=0 cur=0 mx=2; dust fl=0 inited=1 cur=1 mx=1)
+    # - unit 1012 (neutral passive player 28): SellUnit shop (nmfs fl=0 inited=1 cur=0 mx=3)
+    # - unit 1002 (enemy player 2): SellItem shop (phea fl=1 inited=0 cur=0 mx=1) -> must NOT reset unless selected!
+    w.units[1012]=dict(owner=28,rawcode=0x6e6d7234,level=0,hp=500.,maxhp=500.,mp=0.,maxmp=0.)
+    base=c.create_string_buffer(8)
+    root=c.create_string_buffer(128)
+    slots=c.create_string_buffer(64)
+    struct.pack_into('<Q',base,0,addr(root))
+    struct.pack_into('<Q',root,24,addr(slots))
+    struct.pack_into('<I',root,48,4)
+
+    vt_sell_item=c.create_string_buffer(8)
+    vt_sell_unit=c.create_string_buffer(8)
+    stopped_timers=[]; notified_abilities=[]; stat_sets=[]
+    cb_stop=c.CFUNCTYPE(V,U)(lambda t:stopped_timers.append(t)); w.callbacks.append(cb_stop)
+    cb_notify=c.CFUNCTYPE(V,U)(lambda a:notified_abilities.append(a)); w.callbacks.append(cb_notify)
+    def stat_set(this_p,val_p,notify):
+        stat_sets.append((this_p,val_p[0],notify))
+        c.memmove(this_p+8,val_p,4)
+    cb_stat=c.CFUNCTYPE(V,U,F,B)(stat_set); w.callbacks.append(cb_stat)
+    stat_vt=c.create_string_buffer(8)
+    struct.pack_into('<Q',stat_vt,0,c.cast(cb_stat,c.c_void_p).value)
+
+    # Keep buffers alive
+    keep=[base,root,slots,vt_sell_item,vt_sell_unit,stat_vt]
+    unit_objs={}
+    shop_datas={}
+
+    def make_shop(slot_idx,handle,vt_buf,items_spec):
+        full=(slot_idx<<32)|slot_idx
+        owner_buf=c.create_string_buffer(256)
+        uobj_buf=c.create_string_buffer(256)
+        wrap_buf=c.create_string_buffer(256)
+        adata_buf=c.create_string_buffer(0x700)
+        keep.extend([owner_buf,uobj_buf,wrap_buf,adata_buf])
+        struct.pack_into('<I',slots,slot_idx*16,0xfffffffe)
+        struct.pack_into('<Q',slots,slot_idx*16+8,addr(owner_buf))
+        struct.pack_into('<Q',owner_buf,32,full)        # owner_handle
+        struct.pack_into('<Q',owner_buf,144,addr(uobj_buf))  # owner_data
+        node_addr=addr(wrap_buf)+56                     # component_node = 56
+        struct.pack_into('<Q',owner_buf,216,node_addr)  # component_head = 216
+        struct.pack_into('<Q',wrap_buf,56,addr(owner_buf)+208) # component_previous = owner + component_sentinel(208)
+        struct.pack_into('<Q',wrap_buf,64,0)            # component_next = 0
+        struct.pack_into('<Q',wrap_buf,80,addr(owner_buf))     # component_owner = 80
+        struct.pack_into('<Q',wrap_buf,144,addr(adata_buf))    # component_data = 144
+        struct.pack_into('<Q',uobj_buf,24,full)         # object_handle = 24
+        struct.pack_into('<Q',adata_buf,0,addr(vt_buf))
+        struct.pack_into('<Q',adata_buf,104,addr(uobj_buf))    # ability_owner = 104
+        for s_idx,(rc,fl,inited,cur,mx) in enumerate(items_spec):
+            struct.pack_into('<I',adata_buf,0x11c+s_idx*4,fl)
+            struct.pack_into('<I',adata_buf,0x150+s_idx*4,rc)
+            sb=0x188+s_idx*0x18
+            struct.pack_into('<Q',adata_buf,sb,addr(stat_vt))
+            struct.pack_into('<fIff',adata_buf,sb+8,cur,0,0.0,mx)
+            struct.pack_into('<B',adata_buf,0x67c+s_idx,inited)
+        unit_objs[handle]=addr(uobj_buf)
+        shop_datas[handle]=adata_buf
+
+    make_shop(1,1001,vt_sell_item,[(0x73747770,1,0,0.0,2.0),(0x64757374,0,1,1.0,1.0)])
+    make_shop(2,1012,vt_sell_unit,[(0x6e6d6673,0,1,0.0,3.0)])
+    make_shop(3,1002,vt_sell_item,[(0x70686561,1,0,0.0,1.0)])
+    cb_resolve=c.CFUNCTYPE(U,U)(lambda u:unit_objs.get(u,0)); w.callbacks.append(cb_resolve)
+
+    # Build mock ItemData & UnitData TSHashTables (24-byte buckets, link_off=8)
+    item_table=c.create_string_buffer(0x50); item_buckets=c.create_string_buffer(24*2)
+    item_n1=c.create_string_buffer(0x48); item_n2=c.create_string_buffer(0x48)
+    struct.pack_into('<Q',item_table,0x30,addr(item_buckets)); struct.pack_into('<I',item_table,0x40,1)
+    struct.pack_into('<i',item_buckets,0,8); struct.pack_into('<Q',item_buckets,0x10,addr(item_n1))
+    struct.pack_into('<Q',item_n1,16,addr(item_n2)) # next @ link_off(8)+8 = 16
+    struct.pack_into('<I',item_n1,0x28,0x73747770); struct.pack_into('<ii',item_n1,0x34,350,0)
+    struct.pack_into('<I',item_n2,0x28,0x64757374); struct.pack_into('<ii',item_n2,0x34,75,25)
+
+    unit_table=c.create_string_buffer(0x50); unit_buckets=c.create_string_buffer(24*2)
+    unit_sold=c.create_string_buffer(0x48); unit_barracks=c.create_string_buffer(0x48)
+    struct.pack_into('<Q',unit_table,0x30,addr(unit_buckets)); struct.pack_into('<I',unit_table,0x40,1)
+    struct.pack_into('<i',unit_buckets,0,8); struct.pack_into('<Q',unit_buckets,0x10,addr(unit_sold))
+    struct.pack_into('<Q',unit_sold,16,addr(unit_barracks))
+    struct.pack_into('<I',unit_sold,0x28,0x6e6d6673); struct.pack_into('<ii',unit_sold,0x38,245,30)
+    struct.pack_into('<I',unit_barracks,0x28,0x68666f6f); struct.pack_into('<ii',unit_barracks,0x38,135,0)
+    keep.extend([item_table,item_buckets,item_n1,item_n2,unit_table,unit_buckets,unit_sold,unit_barracks])
+
+    dll.FCFixtureRegistryRootZero()
+    w.selected=[1001]
+    common=dict(
+        resolve_unit=c.cast(cb_resolve,c.c_void_p).value,
+        base=addr(base), image_size=0x10000,
+        shop_vtables=(addr(vt_sell_item),addr(vt_sell_unit)),
+        sell_unit_mask=2,
+        stop_timer=c.cast(cb_stop,c.c_void_p).value,
+        notify_ui=c.cast(cb_notify,c.c_void_p).value,
+    )
+    # 1. Mode RESET with FLAG_UNIT_CD: resets selected unit 1001 + local shop 1001 + neutral shop 1012, NOT enemy shop 1002
+    p1=shop.build_work(w.entries,0x20000,mode=shop.MODE_RESET,flags=shop.FLAG_UNIT_CD,**common)
+    b1=c.create_string_buffer(p1,len(p1))
+    dll.FCFixtureRun(b1,10)
+    r1=shop.decode_work(b1.raw)
+    assert cd_calls==[1001]
+    assert r1['units_reset']==1 and r1['shops_visited']==2 and r1['slots_visited']==3 and r1['slots_changed']==2
+    # Local shop slot 0 (stwp): fl cleared, inited=1, cur=2.0
+    assert struct.unpack_from('<I',shop_datas[1001],0x11c)[0]==0
+    assert struct.unpack_from('<B',shop_datas[1001],0x67c)[0]==1
+    assert struct.unpack_from('<f',shop_datas[1001],0x190)[0]==2.0
+    # Neutral shop slot 0 (nmfs): cur=3.0
+    assert struct.unpack_from('<f',shop_datas[1012],0x190)[0]==3.0
+    # Enemy shop 1002 untouched!
+    assert struct.unpack_from('<I',shop_datas[1002],0x11c)[0]==1
+    assert struct.unpack_from('<f',shop_datas[1002],0x190)[0]==0.0
+    assert len(stopped_timers)==6 and len(notified_abilities)==2
+
+    # 2. Mode FREE_ON: zeros all ItemData (stwp, dust) + shop-sold UnitData (nmfs), leaves hfoo untouched!
+    notified_abilities.clear()
+    p2=shop.build_work(w.entries,0x20000,mode=shop.MODE_FREE_ON,
+                       item_table=addr(item_table),unit_table=addr(unit_table),**common)
+    b2=c.create_string_buffer(p2,len(p2))
+    dll.FCFixtureRun(b2,10)
+    r2=shop.decode_work(b2.raw)
+    assert r2['items_changed']==2 and r2['units_changed']==1 and len(r2['records'])==3
+    assert struct.unpack_from('<ii',item_n1,0x34)==(0,0)
+    assert struct.unpack_from('<ii',item_n2,0x34)==(0,0)
+    assert struct.unpack_from('<ii',unit_sold,0x38)==(0,0)
+    assert struct.unpack_from('<ii',unit_barracks,0x38)==(135,0)  # Normal barracks unit untouched!
+    assert len(notified_abilities)==3  # All 3 live shops notified
+
+    # 3. Mode FREE_OFF: mutating one node's rawcode skips it safely; others restore exact original prices!
+    struct.pack_into('<I',item_n2,0x28,0x78787878)
+    p3=shop.build_work(w.entries,0x20000,mode=shop.MODE_FREE_OFF,records=r2['records'],**common)
+    b3=c.create_string_buffer(p3,len(p3))
+    dll.FCFixtureRun(b3,10)
+    r3=shop.decode_work(b3.raw)
+    assert r3['items_changed']==1 and r3['units_changed']==1 and r3['skipped']==1
+    assert struct.unpack_from('<ii',item_n1,0x34)==(350,0)
+    assert struct.unpack_from('<ii',item_n2,0x34)==(0,0)  # Skipped due to rawcode mismatch
+    assert struct.unpack_from('<ii',unit_sold,0x38)==(245,30)
+
+
+def test_free_shops_controller_toggle_restore_and_map_change(monkeypatch):
+    import war3_free_shops as fs
+    import war3_fullclone_shop_protocol as shop_proto
+    cache={}
+    session=Obj(epoch=5,cache=cache)
+    engine=Obj(pid=77,hwnd=88,session=session)
+    trainer=Obj(pid=77,hwnd=88,_engine24268=engine,_engine_instance_24268=lambda:engine)
+    api=Obj(offline=False,_game_edition='reforged',port=Obj(value=lambda k:{'trainer':trainer,'closing':False}))
+    conn=f'{id(trainer):x}:77:88'
+    saved_records=((0x100000,0x73747770,350,0,1),)
+    calls=[]
+    monkeypatch.setattr(shop_proto,'run_shop_free_on',lambda t:(calls.append('on'),dict(epoch=session.epoch,items_changed=10,units_changed=2,shops_visited=3,truncated=False,records=saved_records))[1])
+    monkeypatch.setattr(shop_proto,'run_shop_free_off',lambda t,recs,ep:(calls.append(('off',ep)),dict(items_changed=10,units_changed=2,shops_visited=3,skipped=0))[1])
+
+    assert fs.shop_status(api)['enabled'] is False
+    on=fs.toggle_free_shops(api,conn)
+    assert on['enabled'] is True and on['items']==10 and on['units']==2
+    assert fs.shop_status(api)==dict(enabled=True,items=10,units=2,shops=3)
+    off=fs.toggle_free_shops(api,conn)
+    assert off['enabled'] is False and fs.shop_status(api)['enabled'] is False
+    assert calls==['on',('off',5)]
+
+    # Map change automatically clears stale free-shop status without calling restore on stale epoch
+    fs.toggle_free_shops(api,conn)
+    session.epoch=6
+    assert fs.shop_status(api)['enabled'] is False
+
+
+def test_battle_timer_cycle_defer_on_drag_and_stop_on_disconnect(monkeypatch):
+    import time
+    import war3_battle_controls as bc
+    p,trainer=controls()
+    p.api._legacy.data={'world':500}
+    p.api._legacy.trainer.needs_read=False
+    ticks=[]
+    evt=threading.Event()
+    def fake_run(api,action,connection):
+        ticks.append((action,connection))
+        evt.set()
+        return dict(success=True,changed=3,skipped=0,unconfirmed=0)
+    monkeypatch.setattr(bc,'run_battle',fake_run)
+    # Invalid intervals rejected
+    for bad in (1,301,True,5.5):
+        with pytest.raises(ValueError):
+            p.configure_battle_timer('weaken',True,bad,'legacy:71:2')
+    # Drag active defers execution until drag stops
+    p.move_stop=threading.Event()
+    opts=p.configure_battle_timer('weaken',True,2,'legacy:71:2')
+    assert opts['weaken']['enabled'] is True and opts['fortify']['enabled'] is False
+    time.sleep(0.12)
+    assert ticks==[]  # Deferred while Ctrl+X drag is active!
+    p.move_stop.set()
+    assert evt.wait(1.0)
+    time.sleep(0.05)
+    after=p.battle_timer_options()
+    assert after['weaken']['count']>=1 and after['weaken']['lastChanged']==3
+    # Disconnect / stop terminates cleanly
+    p.stop()
+    time.sleep(0.05)
+    assert p.battle_timer_options()['weaken']['enabled'] is False
+

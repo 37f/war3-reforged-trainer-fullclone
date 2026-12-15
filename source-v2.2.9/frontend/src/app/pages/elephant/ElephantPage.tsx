@@ -56,7 +56,7 @@ export default function ElephantPage() {
   useCommandCard([
     { key: 'Q', icon: 'reveal-map', title: t('全开视野'), description: t('去掉地图迷雾和黑色遮罩。'), pending: pending.reveal_map, disabled: !connected, onPress: () => act('reveal_map', '全开视野') },
     { key: 'W', icon: 'invulnerable', title: t('无敌'), description: t('选中单位不再受到伤害。'), pending: pending.invulnerable, disabled: !connected, onPress: () => act('invulnerable', '无敌') },
-    { key: 'E', icon: 'reset-cooldown', title: t('重置技能冷却'), description: t('立刻重置选中单位所有技能的冷却。'), pending: pending.reset_cooldown, disabled: !connected, onPress: () => act('reset_cooldown', '重置技能冷却') },
+    { key: 'E', icon: 'reset-cooldown', title: t('重置技能冷却'), description: t('立刻重置选中单位技能与商店库存冷却。'), pending: pending.reset_cooldown, disabled: !connected, onPress: () => act('reset_cooldown', '重置技能冷却') },
     { key: 'R', icon: 'take-control', title: t('获取控制权'), description: t('把选中的目标单位变成你的。'), pending: pending.take_control, disabled: !connected, onPress: () => act('take_control', '获取控制权') },
     { key: 'A', icon: 'level-up', title: t('设置英雄等级'), description: t('把选中英雄的等级改成填写的等级。'), pending: pending.hero_level_set, disabled: !connected, onPress: () => act('hero_level_set', '设置英雄等级', { level: p('hero_level') }) },
     { key: 'S', icon: 'add-item', title: t('添加物品'), description: t('给选中单位添加填写的物品。'), pending: pending.add_item, disabled: !connected, onPress: () => act('add_item', '添加物品', { rawcode: p('item_rawcode') }) },

@@ -219,6 +219,11 @@ class PointerControls:
         self.click_stop=None
         self.move_stop=None
         self.connection=''
+        self._battle_lock=threading.Lock()
+        self._battle_timers={
+            name:dict(interval=10,stop=None,connection='',count=0,last_changed=0,error='')
+            for name in ('weaken','fortify')
+        }
 
     def _mouse(self):
         if self.mouse is None:self.mouse=GameMouse()
@@ -227,7 +232,130 @@ class PointerControls:
     def stop(self):
         for event in (self.click_stop,self.move_stop):
             if event:event.set()
+        with self._battle_lock:
+            for entry in self._battle_timers.values():
+                if entry['stop']:entry['stop'].set()
+                entry['stop']=None
+                entry['connection']=''
         self.connection=''
+
+    def battle_timer_options(self):
+        current=_context(self.api)[1] if not getattr(self.api,'offline',False) else ''
+        result={}
+        with self._battle_lock:
+            for name,entry in self._battle_timers.items():
+                active=bool(entry['stop'] and not entry['stop'].is_set() and
+                            entry['connection'] and entry['connection']==current)
+                result[name]=dict(
+                    enabled=active,
+                    interval=entry['interval'],
+                    count=entry['count'],
+                    lastChanged=entry['last_changed'],
+                    error=entry['error'],
+                )
+        return result
+
+    def configure_battle_timer(self,action,enabled,interval,connection):
+        if action not in ('weaken','fortify'):
+            raise ValueError('定时战场操作无效')
+        if type(enabled) is not bool or type(interval) is not int or not 2<=interval<=300:
+            raise ValueError('循环间隔请输入 2 到 300 之间的整数秒')
+        trainer,current=_context(self.api)
+        if enabled and (not current or connection!=current):
+            raise ValueError('请先连接游戏')
+        with self._battle_lock:
+            entry=self._battle_timers[action]
+            if entry['stop']:entry['stop'].set()
+            entry['interval']=interval
+            entry['error']=''
+            if enabled:
+                stop=threading.Event()
+                entry['stop']=stop
+                entry['connection']=current
+                entry['count']=0
+                entry['last_changed']=0
+                threading.Thread(
+                    target=self._battle_loop,
+                    args=(action,stop,trainer,current,interval),
+                    name=f'battle-timer-{action}',
+                    daemon=True,
+                ).start()
+            else:
+                entry['stop']=None
+                entry['connection']=''
+        return self.battle_timer_options()
+
+    def _battle_loop(self,action,stop,trainer,current,interval):
+        import time
+        next_due=0.0
+        seen_world=None
+        seen_epoch=None
+        if self.api._game_edition=='legacy':
+            session=self.api._legacy
+            seen_world=session.data.get('world') if session and session.connected else None
+        else:
+            engine=getattr(trainer,'_engine24268',None)
+            seen_epoch=engine.session.epoch if engine is not None else None
+        lock=self.api.port.dispatch_lock
+        try:
+            while not stop.is_set():
+                now=time.monotonic()
+                if now<next_due:
+                    if stop.wait(min(0.1,next_due-now)):break
+                    continue
+                if _context(self.api)!=(trainer,current):break
+                if self.move_stop and not self.move_stop.is_set():
+                    next_due=time.monotonic()+0.25
+                    continue
+                if self.api._game_edition=='legacy':
+                    session=self.api._legacy
+                    if not session or not session.connected or session.trainer.needs_read:
+                        with self._battle_lock:
+                            self._battle_timers[action]['error']='游戏连接已变化或待核对，定时循环已停止'
+                        break
+                    if seen_world is not None and session.data.get('world')!=seen_world:
+                        break
+                else:
+                    if self.api.port.value('state').get('closing'):break
+                    engine=getattr(trainer,'_engine24268',None)
+                    if engine is not None and seen_epoch is not None and engine.session.epoch!=seen_epoch:
+                        break
+                if not lock.acquire(blocking=False):
+                    next_due=time.monotonic()+0.25
+                    continue
+                try:
+                    if stop.is_set() or _context(self.api)!=(trainer,current):break
+                    if self.move_stop and not self.move_stop.is_set():
+                        next_due=time.monotonic()+0.25
+                        continue
+                    result=run_battle(self.api,action,current)
+                    if self.api._game_edition=='legacy':
+                        seen_world=self.api._legacy.data.get('world')
+                    else:
+                        engine=getattr(trainer,'_engine24268',None)
+                        if engine is not None:seen_epoch=engine.session.epoch
+                    with self._battle_lock:
+                        entry=self._battle_timers[action]
+                        if entry['stop'] is stop:
+                            entry['count']+=1
+                            entry['last_changed']=int(result.get('changed',0))
+                            entry['error']=''
+                    next_due=time.monotonic()+interval
+                except Exception as exc:
+                    with self._battle_lock:
+                        entry=self._battle_timers[action]
+                        if entry['stop'] is stop:
+                            entry['error']=str(exc).splitlines()[0][:120]
+                    break
+                finally:
+                    lock.release()
+        finally:
+            stop.set()
+            with self._battle_lock:
+                entry=self._battle_timers[action]
+                if entry['stop'] is stop:
+                    entry['stop']=None
+                    entry['connection']=''
 
     def settings(self):
         return dict(enabled=bool(self.click_stop and not self.click_stop.is_set() and

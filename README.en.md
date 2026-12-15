@@ -4,7 +4,20 @@
 
 FullClone is an unofficial extension of the [original Warcraft III: Reforged Trainer](https://github.com/dc114154qq/war3-reforged-trainer).
 
-## Current release · v2.2.9 FullClone R38
+## Current release · v2.2.9 FullClone R39
+
+Based on FullClone R38, the original v2.2.9 trainer, and the R37 Workbench edition. Automatically detects Classic 1.29.2.9231 and Reforged 3.0+, retaining all four switchable layouts (Modern, Workbench, Classic Tabs, and 1.0.19).
+
+- **`Ctrl+Z` Ability & Shop Cooldown Reset**: Pressing `Ctrl+Z` (or Reset Cooldowns) resets selected units' ability cooldowns and clears `stockStart` / `stockRegen` timers across selected, local, allied, and neutral-passive shops, refilling stock and refreshing the command card (also works with no unit selected, plus a dedicated Reset Shop Cooldowns button).
+- **Free Shops (0-Cost Toggle & Exact Restore)**: Toggleable one-click button in Elephant → Battle Tools sets all items and hireable shop units/heroes to 0 gold and 0 lumber (leaving normal Barracks training costs untouched), and restores exact original prices on the second click; resets cleanly on map change or disconnect.
+- **Cyclic Auto-Cast Timers & Berserk Empower**: Independent 2–300 s cyclic auto-cast checkboxes for **Weaken All Enemies** and **Empower Allies** (deferring during `Ctrl+X` drag and stopping on disconnect/map change); **Empower Allies** now also applies Orc Troll Berserker's **Berserk (`Bbsk`)** alongside Bloodlust, Roar, and Inner Fire (tech-free, zero-mana, non-interrupting self-cast that preserves native `Absk` on Troll Berserkers).
+- Retains all R38 features: smooth hold-to-drag `Ctrl+X` (including ground items), hold-left-click auto-repeat, full-map battle tools, fast-restock map copies, and all upstream v2.2.9 improvements.
+
+- [Release and downloads](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.9-fullclone-r39)
+- [Windows x64 executable](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r39/War3ReforgedTrainer-v2.2.9-FullClone-R39.exe) · [Complete source ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r39/War3ReforgedTrainer-v2.2.9-FullClone-R39-source.zip)
+- [Browse source](source-v2.2.9/) · [Release notes in Chinese](releases/v2.2.9-R39/R39_CHANGELOG_ZH.md) · [SHA-256 checksums](releases/v2.2.9-R39/SHA256SUMS-R39.txt)
+
+## Previous stable release · v2.2.9 FullClone R38
 
 Based on the original v2.2.9 trainer and the FullClone R37 Workbench edition. Automatically detects Classic 1.29.2.9231 and Reforged 3.0+, retaining all four switchable layouts (Modern, Workbench, Classic Tabs, and 1.0.19).
 

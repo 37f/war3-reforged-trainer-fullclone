@@ -431,11 +431,32 @@ class FullCloneApplication:
     def fc_infernal(self):
         return self.elephant_trainer().fullclone_infernal()
 
+    def fc_reset_cooldown(self):
+        trainer = self.elephant_trainer()
+        if not hasattr(trainer, '_engine_instance_24268'):
+            return super().elephant_batch_action(trainer.reset_selected_unit_cooldown, '重置选中单位冷却')
+        from war3_fullclone_shop_protocol import run_shop_reset
+        result = run_shop_reset(trainer, include_units=True)
+        units = result['units_reset']
+        shops = result['shops_visited']
+        changed = result['slots_changed']
+        if not units and not shops:
+            raise ValueError('请先选中存活单位，或确认当前地图存在可刷新的商店')
+        parts = []
+        if units:
+            parts.append(f'已重置 {units} 个选中单位的技能冷却')
+        if shops:
+            parts.append(f'已刷新 {shops} 座商店库存冷却（恢复 {changed} 项商品）')
+        return '；'.join(parts)
+
+    def ui_reset_cooldown(self):
+        return self.call_async(self.fc_reset_cooldown, 'elephant:reset_cooldown')
+
     def hotkey_actions(self):
         result=super().hotkey_actions()
         from war3_fullclone_hotkeys import specs
         for s in specs(())[0:]:result[s.name]=lambda action=s.name:self.fc_action(action)
         result.update(hero_level=self.fc_hero_level,hero_attributes=self.fc_attributes,
-            ignore_collision=self.fc_pathing,
+            ignore_collision=self.fc_pathing,reset_cooldown=self.fc_reset_cooldown,
             clone_unit=lambda:self.fc_clone(),clone_to_self=lambda:self.fc_clone(to_self=True))
         return result

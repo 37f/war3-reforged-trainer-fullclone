@@ -25,7 +25,7 @@ const en: Record<string, string> = {
   '重置指定技能冷却': 'Reset the specified ability cooldown',
   '要重置的技能 ID': 'Ability ID to reset',
   '重置本方全部技能冷却': 'Reset all local-player unit cooldowns',
-  '立刻重置选中单位所有技能的冷却。': 'Reset every cooldown of the selected unit now.',
+  '立刻重置选中单位技能与商店库存冷却。': 'Reset selected unit ability cooldowns and shop stock cooldowns now.',
   '读取': 'Read',
   '设置': 'Set',
 

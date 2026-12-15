@@ -186,5 +186,9 @@ int legacy_elephant_execute(Packet* p,NativeFns* n){
             return 106;
         }
     }
+    if(p->action==RESET_COOLDOWN){
+        int error=legacy_shop_reset_units(p,n);
+        if(error)return error;
+    }
     return 0;
 }

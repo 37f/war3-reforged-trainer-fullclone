@@ -23,7 +23,7 @@ enum { READ=0,SET_RESOURCE=1,ADD_RESOURCES=2,FILL=3,LEVEL=4,ATTRIBUTES=5,CLONE=6
     CONTROL_PLAYER=66,UNDO_OWNERS=67,RESET_LOCAL_COOLDOWNS=68,RESET_ONE_COOLDOWN=69,
     CREATE_CATALOG_ITEMS=70,REMOVE_HERO_ABILITIES=71,HEAL_LOCAL_UNITS=72,COMPLETE_LOCAL_BUILDINGS=73,
     CLASSIC_VICTORY=74,CLASSIC_GAME_SPEED=75,CLASSIC_SPELL_BATCH=76,CLASSIC_CAMERA=77,
-    CLASSIC_BATTLE=78, DRAG_MOUSE=79 };
+    CLASSIC_BATTLE=78, DRAG_MOUSE=79, SHOP_RESET=80, SHOP_FREE=81 };
 enum { FORMATION_POINT=0,FORMATION_SQUARE,FORMATION_RING,FORMATION_LINE,FORMATION_SCATTER };
 enum { MOUSE_UNAVAILABLE=132,MOUSE_INPUT_PENDING=133 };
 #define PLACEMENT_EPSILON (1.f / 32.f)
@@ -145,6 +145,10 @@ typedef struct {
     void (__cdecl *SetUnitAcquireRange)(uint32_t,float*);
     unsigned char (__cdecl *IssueImmediateOrderById)(uint32_t,int),(__cdecl *IssueTargetOrderById)(uint32_t,int,uint32_t);
     int (*StockTargetOrderStatus)(uint32_t,int,uint32_t);
+    int (*ResetShopUnit)(uintptr_t,uint32_t*,uint32_t*,uint32_t*);
+    int (*CollectShopSoldUnits)(uintptr_t,uint32_t*,uint32_t*,uint32_t*,uint32_t);
+    void (*NotifyShopUnit)(uintptr_t);
+    int (*ShopFreeToggle)(int,const uint32_t*,uint32_t,uint32_t*,uint32_t*,uint32_t*);
 } NativeFns;
 #define LEGACY_RAW(a,b,c,d) (((uint32_t)(a)<<24)|((uint32_t)(b)<<16)|((uint32_t)(c)<<8)|(uint32_t)(d))
 typedef struct {uint32_t unit,owner,type;uintptr_t object;} LegacyBatchUnit;
@@ -175,6 +179,8 @@ static inline int legacy_exact_position(NativeFns* n,uint32_t handle,uintptr_t o
         fabsf(*actual_x-x)<=PLACEMENT_EPSILON && fabsf(*actual_y-y)<=PLACEMENT_EPSILON ? 0 : 129;
 }
 int legacy_drag_mouse(Packet*,NativeFns*);
+int legacy_shop_reset_units(Packet*,NativeFns*);
+int legacy_shop_execute(Packet*,NativeFns*);
 int legacy_collect(Packet*,NativeFns*);
 int legacy_execute(Packet*,NativeFns*);
 int legacy_clone_execute(Packet*,NativeFns*);

@@ -15,10 +15,10 @@ from PyInstaller.archive.readers import CArchiveReader
 import pefile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'dist-2.2.9-fullclone-r38-verified'
-CASE = ROOT / 'build/fullclone-2.2.9-r38/exe-build'
+OUT = ROOT / 'dist-2.2.9-fullclone-r39-verified'
+CASE = ROOT / 'build/fullclone-2.2.9-r39/exe-build'
 SPEC = 'War3ReforgedTrainer-FullClone-2.2.9.spec'
-EXE = 'War3ReforgedTrainer-v2.2.9-FullClone-R38.exe'
+EXE = 'War3ReforgedTrainer-v2.2.9-FullClone-R39.exe'
 BRIDGE_IMAGE = None
 
 
@@ -35,6 +35,7 @@ def inputs():
     paths.add(ROOT / 'tools/CascLib.dll')
     paths.add(ROOT / 'tools/war3_battle_targets.h')
     paths.add(ROOT / 'tools/war3_bridge_fullclone_drag.h')
+    paths.add(ROOT / 'tools/war3_bridge_fullclone_shop.h')
     paths.add(ROOT / 'tools/war3-fullclone-2.2.9-version-info.txt')
     paths.add(ROOT / 'assets/webview2-bootstrapper.exe')
     paths.update(p for p in (ROOT/'assets/legacy129').rglob('*') if p.is_file())
@@ -55,11 +56,11 @@ def inputs():
 def inspect(exe, source_root, source_hashes, baseline):
     pe = pefile.PE(str(exe), fast_load=False)
     fixed = pe.VS_FIXEDFILEINFO[0]
-    assert (fixed.FileVersionMS, fixed.FileVersionLS) == ((2 << 16) | 2, (9 << 16) | 38)
+    assert (fixed.FileVersionMS, fixed.FileVersionLS) == ((2 << 16) | 2, (9 << 16) | 39)
     strings = next(table.entries for group in pe.FileInfo for info in group
                    if info.Key == b'StringFileInfo' for table in info.StringTable)
     assert strings[b'OriginalFilename'] == EXE.encode('ascii')
-    assert strings[b'ProductVersion'] == b'2.2.9 FullClone R38'
+    assert strings[b'ProductVersion'] == b'2.2.9 FullClone R39'
     archive = CArchiveReader(str(exe))
     for renderer_file in (
         'webview\\lib\\runtimes\\win-x64\\native\\WebView2Loader.dll',
@@ -177,7 +178,7 @@ def build():
             assert digest(destination.read_bytes()) == sha
         else:
             shutil.copy2(exe, destination)
-        manifest = dict(ok=True, version='2.2.9', revision='R38', kind='fullclone_2.2.9',
+        manifest = dict(ok=True, version='2.2.9', revision='R39', kind='fullclone_2.2.9',
             status='built_not_published', artifact=artifact.as_posix(), exe_sha256=sha,
             exe_bytes=exe.stat().st_size, source_sha256=source_hashes,
             head=head,

@@ -46,6 +46,10 @@ int legacy_collect(Packet* p,NativeFns* n){
 int legacy_execute(Packet* p,NativeFns* n){
     int err=legacy_collect(p,n);if(err || p->action==READ)return err;
     if(p->action==DRAG_MOUSE)return legacy_drag_mouse(p,n);
+    if(p->action==SHOP_RESET || p->action==SHOP_FREE){
+        err=legacy_shop_execute(p,n);
+        return err?err:legacy_collect(p,n);
+    }
     if(p->action==CLASSIC_BATTLE)return legacy_battle_execute(p,n);
     if(p->action==CLASSIC_CAMERA){
         if(!p->world || p->world!=p->expected_world)return 105;

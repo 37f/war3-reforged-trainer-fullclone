@@ -23,7 +23,7 @@ ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))/'assets/legac
 TARGET=r'E:\Games\Warcraft III (Legacy)\Warcraft III.exe'
 MAGIC=0x4c313239
 PROTOCOL_VERSION=20
-CLASSIC_BATTLE,DRAG_MOUSE=78,79
+CLASSIC_BATTLE,DRAG_MOUSE,SHOP_RESET,SHOP_FREE=78,79,80,81
 EXPLODE,MAP_REVEAL,INVULNERABILITY,RESET_COOLDOWN,DUPLICATE_ITEMS=15,16,17,18,19
 (DROP_ITEMS,ADD_ITEM,ITEM_CHARGES,UNIT_SCALE,ADD_ABILITY,ABILITY_LEVEL,REMOVE_ABILITY,
  PLAYER_CONTROL,ALL_AURAS,ALL_PASSIVES,NO_DEFEAT,REINFORCEMENT,PRESET_ITEM,PRESET_TECH)=range(20,34)
@@ -336,7 +336,24 @@ class LegacyTrainer:
             else:
                 result['message']=f'已解除 {p.applied} 个选中单位的无敌。' if p.applied else '没有需要解除无敌的存活选中单位。'
         if p.action==RESET_COOLDOWN:
-            result['message']=f'已对 {p.applied} 个选中单位执行技能冷却重置。' if p.applied else '请先选中一个存活单位。'
+            parts=[]
+            if p.applied:parts.append(f'已对 {p.applied} 个选中单位执行技能冷却重置')
+            if p.a>0:parts.append(f'已刷新 {p.a} 座商店库存冷却（恢复 {p.b} 项商品）')
+            result['shops']=p.a;result['shop_changed']=p.b;result['shop_slots']=p.c
+            result['message']='；'.join(parts)+'。' if parts else '请先选中一个存活单位，或确认当前地图存在可刷新的商店。'
+        if p.action==SHOP_RESET:
+            result.update(shops=p.a,changed=p.b,slots=p.c)
+            result['message']=(f'已刷新 {p.a} 座商店库存冷却（恢复 {p.b} 项商品，共检查 {p.c} 项）'
+                               if p.a else '当前地图未找到可刷新的商店')
+        if p.action==SHOP_FREE:
+            enabled=bool(p.kind)
+            result.update(enabled=enabled,items=p.a,units=p.b,shops=p.c,skipped=p.warnings)
+            if enabled:
+                result['message']=f'已开启商店免费（0 元购）：物品 {p.a} 项，可雇佣单位 {p.b} 项'
+            else:
+                msg=f'已恢复商店原价：物品 {p.a} 项，可雇佣单位 {p.b} 项'
+                if p.warnings:msg+=f'（跳过已变化记录 {p.warnings} 项）'
+                result['message']=msg
         if p.action==DUPLICATE_ITEMS:
             result['message']=f'已复制 {p.applied} 件物品。请查看背包或单位脚边地面。' if p.applied else '选中单位的背包里没有可复制的物品。'
         if p.action==DROP_ITEMS:
@@ -556,6 +573,11 @@ class LegacyTrainer:
         return self._selected_action(INVULNERABILITY, kind=int(enabled), expected_selection=expected_selection)
     def reset_selected_cooldown(self, *, expected_selection=None):
         return self._selected_action(RESET_COOLDOWN, expected_selection=expected_selection)
+    def reset_shop_cooldowns(self, *, expected_world=None):
+        return self._selected_action(SHOP_RESET, expected_world=expected_world)
+    def toggle_free_shops(self, enabled, *, expected_world=None):
+        if type(enabled) is not bool:raise ValueError('商店免费开关参数无效。')
+        return self._selected_action(SHOP_FREE, kind=int(enabled), expected_world=expected_world)
     def duplicate_selected_inventory(self):return self._selected_action(DUPLICATE_ITEMS)
     @staticmethod
     def _rawcode(text):

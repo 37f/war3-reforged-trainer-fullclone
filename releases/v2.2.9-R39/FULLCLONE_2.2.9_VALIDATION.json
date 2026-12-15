@@ -1,0 +1,645 @@
+{
+  "edition": "v2.2.9 FullClone R39 (shop cooldown/free-shops, cyclic battle timers & berserk fortify)",
+  "file_version": "2.2.9.39",
+  "date_local": "2026-12-15",
+  "build_target": "Windows x64",
+  "executable": {
+    "name": "War3ReforgedTrainer-v2.2.9-FullClone-R39.exe",
+    "sha256": "1E5091F0511843421814D3AFB8EC50951DAB32C7C84E674F8B6C07BBA0EDF80F",
+    "bytes": 31916606
+  },
+  "source": {
+    "fullclone": {
+      "file": "War3ReforgedTrainer-v2.2.8-FullClone-R37-source (1).zip",
+      "sha256": "55DD078F589712C6F4109D7A2A557845043171D6637A2D2087045B729DE9F278",
+      "files": 811
+    },
+    "upstream": {
+      "file": "War3ReforgedTrainer-v2.2.9-source-ca5dce5735b0.zip",
+      "sha256": "9484A382801730C178E8512BD78082960C76ED4703EBB7399E23FE42EB428CBF",
+      "files": 531
+    },
+    "upstream_commit": "ca5dce5735b0deb5391301bab0ebbeed672160e1",
+    "common_base_commit": "7bcfd243b2025221043714ed1fda5212d36c49f3",
+    "verified_upstream_blobs": 531,
+    "upstream_carrier_sha256": "C6F4E421F4829F1E8430E289D9E973722CE69722985D3FB84D81837C757D2304"
+  },
+  "package": {
+    "input_files": 655,
+    "python_modules_verified": 253,
+    "frontend_profile_classic_files_verified": 63,
+    "native_sha256": {
+      "tools\\war3_bridge_24268.dll": "485FE294D51918D49E5BFAAA226A0C0CFB1A62936121FBE2A032923228043606",
+      "tools\\war3_mpq.dll": "6CD644F3C091C2FFF6430CBF612DBBF6657D8508941FBA2E925CAADFA7A04DA6",
+      "tools\\war3_speed_clock.dll": "91FB4F87344EBA12EB21759EF426437601EFB93C256F6F82ADB22B92BCC2685E",
+      "tools\\war3_talent_icon_display.dll": "54C0EDD2D639EB4AFD203D5A4222F13814A3ABD27BD694AACBA52545586DE386"
+    }
+  },
+  "tests": {
+    "suite": "python -m pytest -q tests",
+    "passed": 723,
+    "skipped": 1,
+    "test_v229_integration_included": 14,
+    "test_battle_tools_included": 19,
+    "test_fast_shop_included": 8,
+    "classic_c_fixtures": {
+      "diplomacy_assertions": 25,
+      "team_assertions": 20,
+      "extended_assertions": 263,
+      "clone_fixture": true,
+      "protocol_version": 20
+    },
+    "skill_replacement": "simulated hero selection, learned and unlearned slots, rollback, duplicate or stale targets",
+    "battle_and_drag": "offline C & Python fixtures verify full-map enemy weaken (4 debuffs: Cripple ACcr, Slow ACsw, Curse ACcs, Faerie Fire ACff), ally-only fortify (4 buffs: Bloodlust ACbl, Roar ACro immediate AoE, Inner Fire ACif, and self-cast Berserk AIxk/Absk -> Bbsk preserving native Absk on Troll Berserkers, excluding enemies, buildings, neutral passive, hidden, dead and Locust dummies), independent 2-300s cyclic auto-cast timers for weaken and fortify (deferring during Ctrl+X drag and stopping on disconnect/map change), Ctrl+Z shop stock cooldown reset (stockStart + stockRegen + UI refresh), runtime Free Shops toggle (0 gold/lumber for all items and shop-sold units with exact restore and session/map reset), defeat, and pull with fog retry and dummy cleanup; persistent Ctrl+X drag on Reforged 3.0+ and Classic 1.29; game-window-scoped left-mouse repeat"
+  },
+  "fast_shop_copies": {
+    "maps_tested": [
+      "(2)Amazonia.w3x",
+      "(10)DustwallowKeys.w3m"
+    ],
+    "classic_copy_records": {
+      "war3map.w3t": 267,
+      "war3map.w3u": 571,
+      "fields_modified": [
+        "isst",
+        "istr",
+        "usrg",
+        "usst"
+      ]
+    },
+    "reforged_copy_records": {
+      "war3map.w3t": 643,
+      "war3map.w3u": 654,
+      "fields_modified": [
+        "isst",
+        "istr",
+        "usrg",
+        "usst"
+      ]
+    },
+    "originals_preserved": true
+  },
+  "frontend": {
+    "build": "passed",
+    "literal_translations": 1331,
+    "font_characters": 1059,
+    "frozen_offline_ui_check": {
+      "ok": true,
+      "classic_ok": true,
+      "legacy19_ok": true,
+      "workbench_ok": true,
+      "pending_pages": 0,
+      "elephant_controls": 129
+    },
+    "layout": {
+      "ok": true,
+      "demo_only": true,
+      "classic_pages": [
+        "resources",
+        "players",
+        "unit",
+        "batch",
+        "locks",
+        "unit_fields",
+        "ability_fields",
+        "item_fields",
+        "extensions",
+        "elephant",
+        "hotkeys",
+        "catalogs",
+        "map_catalog",
+        "quests",
+        "equipment3",
+        "hero_skills",
+        "map_scripts",
+        "archive"
+      ],
+      "legacy19_tabs": [
+        {
+          "id": "resources"
+        },
+        {
+          "id": "players"
+        },
+        {
+          "id": "unit"
+        },
+        {
+          "id": "locks"
+        },
+        {
+          "id": "ability_fields"
+        },
+        {
+          "id": "item_fields"
+        },
+        {
+          "id": "elephant"
+        },
+        {
+          "id": "catalogs",
+          "kind": "item"
+        },
+        {
+          "id": "catalogs",
+          "kind": "ability"
+        },
+        {
+          "id": "catalogs",
+          "kind": "unit"
+        },
+        {
+          "id": "map_catalog"
+        },
+        {
+          "id": "quests"
+        },
+        {
+          "id": "batch"
+        },
+        {
+          "id": "unit_fields"
+        },
+        {
+          "id": "extensions"
+        },
+        {
+          "id": "equipment3"
+        },
+        {
+          "id": "hero_skills"
+        },
+        {
+          "id": "map_scripts"
+        },
+        {
+          "id": "archive"
+        }
+      ],
+      "workbench_pages": [
+        "resources",
+        "players",
+        "unit",
+        "batch",
+        "locks",
+        "unit_fields",
+        "ability_fields",
+        "item_fields",
+        "extensions",
+        "elephant",
+        "hotkeys",
+        "catalogs",
+        "map_catalog",
+        "quests",
+        "equipment3",
+        "hero_skills",
+        "map_scripts",
+        "archive"
+      ],
+      "legacy19_six_groups": [
+        {
+          "x": 0,
+          "y": 495,
+          "width": 407
+        },
+        {
+          "x": 421,
+          "y": 495,
+          "width": 407
+        },
+        {
+          "x": 841,
+          "y": 495,
+          "width": 407
+        },
+        {
+          "x": 0,
+          "y": 1822,
+          "width": 407
+        },
+        {
+          "x": 421,
+          "y": 1822,
+          "width": 407
+        },
+        {
+          "x": 841,
+          "y": 1822,
+          "width": 407
+        }
+      ],
+      "shared_dispatch_checked": true,
+      "quest_scroll": [
+        {
+          "mode": "classic",
+          "left_wheel": true,
+          "right_wheel": true,
+          "reached_bottom": true,
+          "poll_preserved_position": true
+        },
+        {
+          "mode": "legacy19",
+          "left_wheel": true,
+          "right_wheel": true,
+          "reached_bottom": true,
+          "poll_preserved_position": true
+        },
+        {
+          "mode": "modern",
+          "left_wheel": true,
+          "right_wheel": true,
+          "reached_bottom": true,
+          "poll_preserved_position": true
+        }
+      ],
+      "inline_quest_notice": true,
+      "quest_failure_dialog": true,
+      "settings_preserved": true,
+      "page_not_remounted": true,
+      "preference_survived_reload": true,
+      "returned_to_modern": true
+    },
+    "battle_ui_combinations": [
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "calls": 7
+      },
+      {
+        "edition": "legacy",
+        "mode": "workbench",
+        "calls": 7
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "calls": 7
+      },
+      {
+        "edition": "legacy",
+        "mode": "modern",
+        "calls": 7
+      },
+      {
+        "edition": "reforged",
+        "mode": "classic",
+        "calls": 7
+      },
+      {
+        "edition": "legacy",
+        "mode": "classic",
+        "calls": 7
+      },
+      {
+        "edition": "reforged",
+        "mode": "legacy19",
+        "calls": 7
+      },
+      {
+        "edition": "legacy",
+        "mode": "legacy19",
+        "calls": 7
+      }
+    ],
+    "simulated_catalogue_actions_by_layout": {
+      "modern": 8,
+      "classic": 8,
+      "legacy19": 8,
+      "workbench": 8
+    }
+  },
+  "offline_exe": {
+    "ui_check": true,
+    "panels": 18,
+    "hotkeys": 78,
+    "parameters": 17,
+    "interfaces": {
+      "classic_interface": 18,
+      "legacy19_interface": 19,
+      "workbench_interface": 18
+    },
+    "runtime_self_test": true,
+    "save_code_parser": true,
+    "archive_parser": true
+  },
+  "catalogue": {
+    "test": "Read-only local Classic 1.29.2.9231 archives and Reforged references rendered with an offline fixture. Probes contain one-based row and selected rawcode. Player names are simulated.",
+    "results": [
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "kind": "item",
+        "n": 283,
+        "probes": [
+          [
+            201,
+            "shhn"
+          ],
+          [
+            283,
+            "wtlg"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "kind": "ability",
+        "n": 833,
+        "probes": [
+          [
+            201,
+            "AIds"
+          ],
+          [
+            833,
+            "Suhf"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "kind": "unit",
+        "n": 834,
+        "probes": [
+          [
+            201,
+            "uban"
+          ],
+          [
+            834,
+            "nbsp"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "kind": "upgrade",
+        "n": 90,
+        "probes": [
+          [
+            90,
+            "Rwdm"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "kind": "equipment3",
+        "n": 325,
+        "probes": [
+          [
+            201,
+            "eplr"
+          ],
+          [
+            325,
+            "rspv"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "modern",
+        "kind": "hero_skills",
+        "n": 31,
+        "probes": [
+          [
+            31,
+            "AHcl"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "workbench",
+        "kind": "item",
+        "n": 273,
+        "probes": [
+          [
+            201,
+            "nspi"
+          ],
+          [
+            273,
+            "ward"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "workbench",
+        "kind": "ability",
+        "n": 799,
+        "probes": [
+          [
+            201,
+            "ACfa"
+          ],
+          [
+            799,
+            "Aste"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "workbench",
+        "kind": "unit",
+        "n": 836,
+        "probes": [
+          [
+            201,
+            "ners"
+          ],
+          [
+            836,
+            "uskm"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "workbench",
+        "kind": "upgrade",
+        "n": 89,
+        "probes": [
+          [
+            89,
+            "Roch"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "workbench",
+        "labels": [
+          "37f · 玩家 4（自己）",
+          "玩家 4 · 斯普莱塞纽带（自己）"
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "kind": "item",
+        "n": 283,
+        "probes": [
+          [
+            201,
+            "shhn"
+          ],
+          [
+            283,
+            "wtlg"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "kind": "ability",
+        "n": 833,
+        "probes": [
+          [
+            201,
+            "AIds"
+          ],
+          [
+            833,
+            "Suhf"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "kind": "unit",
+        "n": 834,
+        "probes": [
+          [
+            201,
+            "uban"
+          ],
+          [
+            834,
+            "nbsp"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "kind": "upgrade",
+        "n": 90,
+        "probes": [
+          [
+            90,
+            "Rwdm"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "kind": "equipment3",
+        "n": 325,
+        "probes": [
+          [
+            201,
+            "eplr"
+          ],
+          [
+            325,
+            "rspv"
+          ]
+        ]
+      },
+      {
+        "edition": "reforged",
+        "mode": "workbench",
+        "kind": "hero_skills",
+        "n": 31,
+        "probes": [
+          [
+            31,
+            "AHcl"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "modern",
+        "kind": "item",
+        "n": 273,
+        "probes": [
+          [
+            201,
+            "nspi"
+          ],
+          [
+            273,
+            "ward"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "modern",
+        "kind": "ability",
+        "n": 799,
+        "probes": [
+          [
+            201,
+            "ACfa"
+          ],
+          [
+            799,
+            "Aste"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "modern",
+        "kind": "unit",
+        "n": 836,
+        "probes": [
+          [
+            201,
+            "ners"
+          ],
+          [
+            836,
+            "uskm"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "modern",
+        "kind": "upgrade",
+        "n": 89,
+        "probes": [
+          [
+            89,
+            "Roch"
+          ]
+        ]
+      },
+      {
+        "edition": "legacy",
+        "mode": "modern",
+        "labels": [
+          "37f · 玩家 4（自己）",
+          "玩家 4 · 斯普莱塞纽带（自己）"
+        ]
+      }
+    ]
+  },
+  "live_game_tested": false,
+  "live_save_modified": false,
+  "github_published": false
+}

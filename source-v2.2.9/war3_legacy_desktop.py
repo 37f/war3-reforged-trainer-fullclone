@@ -47,6 +47,7 @@ class LegacyDesktopSession:
         self._history = []
         self._continuous = {}
         self._map_config = None
+        self._free_shops = None
 
     @property
     def connected(self):
@@ -59,6 +60,7 @@ class LegacyDesktopSession:
         self._history.clear()
         self._continuous.clear()
         self._map_config = None
+        self._free_shops = None
         self.trainer.close()
         self.data = {}
         self.slot = self.unit_handle = None
@@ -78,6 +80,7 @@ class LegacyDesktopSession:
             self._history.clear()
             self._continuous.clear()
             self._map_config = None
+            self._free_shops = None
         self.data = data
         if self._batch and self._batch[1] != selection_identity(data):
             self._batch = None

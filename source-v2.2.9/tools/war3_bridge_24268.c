@@ -555,3 +555,4 @@ __declspec(dllexport) uint64_t BridgeTestResolveProfileOwner(uint64_t base, uint
 
 #include "war3_bridge_fullclone_ai.h"
 #include "war3_bridge_hero_skill_bound.h"
+#include "war3_bridge_fullclone_shop.h"

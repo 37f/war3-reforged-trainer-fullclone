@@ -327,12 +327,38 @@ export interface QuestFileOptions {
   chapters: { value: string; label: string }[]
 }
 
+export interface BattleTimerEntry {
+  enabled: boolean
+  interval: number
+  count: number
+  lastChanged: number
+  error: string
+}
+export interface BattleTimerState {
+  weaken: BattleTimerEntry
+  fortify: BattleTimerEntry
+}
+export interface ShopStatus {
+  enabled: boolean
+  items: number
+  units: number
+  shops: number
+}
+
 export const fullclone = {
   pointerOptions: () => callApi<{enabled:boolean;interval:number}>('pointer_options'),
   setMouseRepeat: (enabled:boolean,interval:number,connection:string) =>
     callApi<{enabled:boolean;interval:number}>('set_mouse_repeat',enabled,interval,connection),
   battleEnemies: (action:'weaken'|'fortify'|'defeat'|'pull',connection:string) =>
     callApi<{changed:number;skipped:number;unconfirmed:number}>('battle_enemies',action,connection),
+  battleTimers: () => callApi<BattleTimerState>('battle_timer_options'),
+  setBattleTimer: (action:'weaken'|'fortify',enabled:boolean,interval:number,connection:string) =>
+    callApi<BattleTimerState>('set_battle_timer',action,enabled,interval,connection),
+  shopStatus: () => callApi<ShopStatus>('shop_status'),
+  toggleFreeShops: (connection:string) =>
+    callApi<ShopStatus & {success:boolean;skipped:number;message:string}>('toggle_free_shops',connection),
+  resetShopCooldowns: (connection:string) =>
+    callApi<{success:boolean;shops:number;slots:number;changed:number;message:string}>('reset_shop_cooldowns',connection),
   quickShopCopy: (path:string,folder:string) =>
     callApi<{path:string;items:number;units:number}>('quick_shop_copy',path,folder),
   questFileOptions: (path: string) => callApi<QuestFileOptions>('quest_file_options', path),

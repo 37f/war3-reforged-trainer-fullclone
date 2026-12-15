@@ -25,7 +25,7 @@ SHORTCUTS = (
     ('hide', 'End', '恢复战争迷雾', (0x23,), False, False),
     ('invulnerable', 'Ctrl+E', '无敌', (ord('E'),), True, False),
     ('vulnerable', 'Ctrl+R', '取消无敌', (ord('R'),), True, False),
-    ('reset_cooldown', 'Ctrl+Z', '重置技能冷却', (ord('Z'),), True, False),
+    ('reset_cooldown', 'Ctrl+Z', '重置技能与商店冷却', (ord('Z'),), True, False),
     ('scale', 'Ctrl+P', '设置缩放', (ord('P'),), True, False),
     ('add_item', 'Ctrl+Y', '添加物品', (ord('Y'),), True, False),
     ('add_ability', 'Ctrl+G', '添加技能', (ord('G'),), True, False),

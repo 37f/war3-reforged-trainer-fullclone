@@ -125,6 +125,22 @@ static void fc_weaken_unit(FCBattleFns *n, FCBattleList *list, FCBattleTarget t,
         }
     }
 }
+static int fc_try_self_berserk(FCBattleFns *n, FCBattleTarget t, uint32_t ab, StockEffect spell) {
+    int had=n->GetUnitAbilityLevel(t.unit,ab)>0;
+    if(!had) {
+        n->UnitAddAbility(t.unit,ab);
+        if(!fc_live(n,t) || n->GetUnitAbilityLevel(t.unit,ab)<=0)return 0;
+    }
+    int ok=n->IssueImmediateOrderById(t.unit,spell.order)?1:0;
+    if(!had && fc_live(n,t) && n->GetUnitAbilityLevel(t.unit,ab)>0)
+        n->UnitRemoveAbility(t.unit,ab);
+    return (ok && fc_live(n,t) && n->GetUnitAbilityLevel(t.unit,spell.buff)>0)?1:0;
+}
+static int fc_cast_self_berserk(FCBattleFns *n, FCBattleTarget t, StockEffect spell) {
+    if(fc_try_self_berserk(n,t,spell.ability,spell))return 1;
+    if(!fc_live(n,t) || n->GetUnitAbilityLevel(t.unit,spell.buff)>0)return 0;
+    return fc_try_self_berserk(n,t,STOCK_BERSERK_FALLBACK,spell);
+}
 static void fc_fortify_unit(FCBattleFns *n, FCBattleList *list, FCBattleTarget t,
                             FCHandle self, unsigned slot,
                             float *roar_x, float *roar_y, unsigned *roar_count,
@@ -143,6 +159,10 @@ static void fc_fortify_unit(FCBattleFns *n, FCBattleList *list, FCBattleTarget t
     for(unsigned j=0;j<BATTLE_FORTIFY_COUNT;++j) {
         if(!(missing&(1u<<j)))continue;
         StockEffect spell=battle_fortify_buffs[j];
+        if(spell.ability==STOCK_BERSERK_ABILITY) {
+            if(fc_cast_self_berserk(n,t,spell))issued_any=1;
+            continue;
+        }
         if(spell.ability==STOCK_ROAR_ABILITY) {
             int covered=0;
             for(unsigned r=0;r<*roar_count;++r) {

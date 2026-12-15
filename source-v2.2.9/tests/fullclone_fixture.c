@@ -10,10 +10,11 @@ __declspec(dllexport) uint64_t FCFixtureRun(void *payload,uint32_t kind){
     else if(kind==6)command.tls_value=((FCLocalAIWork*)payload)->tls;
     else if(kind==8)command.tls_value=((FCBattleWork*)payload)->tls;
     else if(kind==9)command.tls_value=((FCDragWork*)payload)->tls;
+    else if(kind==10)command.tls_value=((FCShopWork*)payload)->tls;
     else if(kind==7)command.tls_value=((FCHeroSkillWork*)payload)->tls;
     else return 0;
     g_dispatch=&command;
-    uint64_t result=kind==9?BridgeFullCloneDragQuery():kind==8?BridgeFullCloneBattleQuery():kind==1?BridgeFullCloneQuery():kind==2?BridgeFullCloneItemsQuery():kind==3?BridgeFullCloneStatusQuery():kind==4?BridgeFullCloneArmyQuery():kind==5?BridgeFullCloneExtraQuery():kind==6?BridgeFullCloneLocalAIQuery():BridgeHeroSkillBoundQuery();
+    uint64_t result=kind==10?BridgeFullCloneShopQuery():kind==9?BridgeFullCloneDragQuery():kind==8?BridgeFullCloneBattleQuery():kind==1?BridgeFullCloneQuery():kind==2?BridgeFullCloneItemsQuery():kind==3?BridgeFullCloneStatusQuery():kind==4?BridgeFullCloneArmyQuery():kind==5?BridgeFullCloneExtraQuery():kind==6?BridgeFullCloneLocalAIQuery():BridgeHeroSkillBoundQuery();
     g_dispatch=0;return result;
 }
 __declspec(dllexport) void FCFixtureRegistryRootZero(void){bridge_profile.registry_root_rva=0;}

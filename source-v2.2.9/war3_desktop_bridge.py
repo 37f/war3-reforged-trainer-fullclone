@@ -534,6 +534,24 @@ class DesktopBridgeApi:
         from war3_battle_controls import run_battle
         return run_battle(self,action,connection)
 
+    def battle_timer_options(self):
+        return self._pointer_controls.battle_timer_options()
+
+    def set_battle_timer(self,action,enabled,interval,connection):
+        return self._pointer_controls.configure_battle_timer(action,enabled,interval,connection)
+
+    def shop_status(self):
+        from war3_free_shops import shop_status
+        return shop_status(self)
+
+    def toggle_free_shops(self,connection):
+        from war3_free_shops import toggle_free_shops
+        return toggle_free_shops(self,connection)
+
+    def reset_shop_cooldowns(self,connection):
+        from war3_free_shops import reset_shop_cooldowns
+        return reset_shop_cooldowns(self,connection)
+
     def quick_shop_copy(self,path,folder):
         from war3_fast_shop import create_copy
         return create_copy(path,folder,self._game_edition)
@@ -2266,7 +2284,8 @@ _LEGACY_ROUTES=frozenset('''
     get_resource_snapshot refresh_resources set_resource add_resource select_resource_group
     read_selected_unit read_all_selected_units get_selected_unit_snapshot get_unit_candidates_snapshot
     refresh_unit_candidates read_selection_candidate read_native_selection get_locks get_elephant_parameters
-    pointer_options set_mouse_repeat battle_enemies quick_shop_copy
+    pointer_options set_mouse_repeat battle_enemies battle_timer_options set_battle_timer
+    shop_status toggle_free_shops reset_shop_cooldowns quick_shop_copy
     search_id_catalog choose_definition_file choose_definition_files choose_definition_folder
     start_map_catalog get_map_catalog_progress cancel_map_catalog search_map_catalog
     get_map_catalog_entry export_map_catalog fullclone_current_catalog
@@ -2288,7 +2307,7 @@ def _serialized_api(method):
                     return self._unit_snapshot()
                 if method.__name__ == 'refresh_extension_status':
                     return method(self, False)
-                if method.__name__ not in {'pointer_options','quick_shop_copy','fullclone_save_supplies', 'get_interface_mode', 'save_interface_mode', 'fullclone_settings', 'fullclone_set_option', 'fullclone_quest_status', 'get_system_status', 'get_all_hotkeys', 'get_artifact_plan',
+                if method.__name__ not in {'pointer_options','battle_timer_options','shop_status','quick_shop_copy','fullclone_save_supplies', 'get_interface_mode', 'save_interface_mode', 'fullclone_settings', 'fullclone_set_option', 'fullclone_quest_status', 'get_system_status', 'get_all_hotkeys', 'get_artifact_plan',
                     'get_resource_snapshot', 'get_selected_unit_snapshot', 'get_unit_candidates_snapshot', 'get_locks', 'set_ui_language',
                     'search_id_catalog', 'search_3_equipment', 'search_3_hero_skills',
                     'prepare_backpack_definitions', 'start_backpack_definitions', 'choose_definition_file',

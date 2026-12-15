@@ -1,12 +1,12 @@
 {
-  "edition": "v2.2.9 FullClone R38 (battle & fast-shop update)",
-  "file_version": "2.2.9.38",
-  "date_local": "2026-12-13",
+  "edition": "v2.2.9 FullClone R39 (shop cooldown/free-shops, cyclic battle timers & berserk fortify)",
+  "file_version": "2.2.9.39",
+  "date_local": "2026-12-15",
   "build_target": "Windows x64",
   "executable": {
-    "name": "War3ReforgedTrainer-v2.2.9-FullClone-R38.exe",
-    "sha256": "A97F4D65365B3C6FEC35289EB0ADF64574BC33A94645B8E2C8FD24E9E610397A",
-    "bytes": 31887609
+    "name": "War3ReforgedTrainer-v2.2.9-FullClone-R39.exe",
+    "sha256": "1E5091F0511843421814D3AFB8EC50951DAB32C7C84E674F8B6C07BBA0EDF80F",
+    "bytes": 31916606
   },
   "source": {
     "fullclone": {
@@ -25,11 +25,11 @@
     "upstream_carrier_sha256": "C6F4E421F4829F1E8430E289D9E973722CE69722985D3FB84D81837C757D2304"
   },
   "package": {
-    "input_files": 651,
-    "python_modules_verified": 251,
+    "input_files": 655,
+    "python_modules_verified": 253,
     "frontend_profile_classic_files_verified": 63,
     "native_sha256": {
-      "tools\\war3_bridge_24268.dll": "C18C998D13DA90ACA9B4E25FBDD4BE099A740CF184668839C3A282B3EE128E82",
+      "tools\\war3_bridge_24268.dll": "485FE294D51918D49E5BFAAA226A0C0CFB1A62936121FBE2A032923228043606",
       "tools\\war3_mpq.dll": "6CD644F3C091C2FFF6430CBF612DBBF6657D8508941FBA2E925CAADFA7A04DA6",
       "tools\\war3_speed_clock.dll": "91FB4F87344EBA12EB21759EF426437601EFB93C256F6F82ADB22B92BCC2685E",
       "tools\\war3_talent_icon_display.dll": "54C0EDD2D639EB4AFD203D5A4222F13814A3ABD27BD694AACBA52545586DE386"
@@ -37,20 +37,20 @@
   },
   "tests": {
     "suite": "python -m pytest -q tests",
-    "passed": 721,
-    "skipped": 0,
+    "passed": 723,
+    "skipped": 1,
     "test_v229_integration_included": 14,
-    "test_battle_tools_included": 16,
+    "test_battle_tools_included": 19,
     "test_fast_shop_included": 8,
     "classic_c_fixtures": {
       "diplomacy_assertions": 25,
       "team_assertions": 20,
-      "extended_assertions": 229,
+      "extended_assertions": 263,
       "clone_fixture": true,
       "protocol_version": 20
     },
     "skill_replacement": "simulated hero selection, learned and unlearned slots, rollback, duplicate or stale targets",
-    "battle_and_drag": "offline C & Python fixtures verify full-map enemy weaken (4 debuffs: Cripple ACcr, Slow ACsw, Curse ACcs, Faerie Fire ACff), ally-only fortify (3 buffs: Bloodlust ACbl, Roar ACro immediate AoE, Inner Fire ACif excluding enemies, buildings, neutral passive, hidden, dead and Locust dummies), defeat, and pull with fog retry and dummy cleanup; persistent Ctrl+X drag on Reforged 3.0+ (in-process camera+bounds read, World2Screen 2.0 cursor projection, in-process sloped terrain raycast & bounds clamp, fast in-process ground item probe + CSelectionWar3 selected ground item lock + unit/building move, child-window GA_ROOT cursor check) stopping cleanly on release, pickup, or selection/map change; Classic drag 1ms ack polling, unbuildable tile skip and MOUSE_INPUT_PENDING retry; game-window-scoped left-mouse repeat"
+    "battle_and_drag": "offline C & Python fixtures verify full-map enemy weaken (4 debuffs: Cripple ACcr, Slow ACsw, Curse ACcs, Faerie Fire ACff), ally-only fortify (4 buffs: Bloodlust ACbl, Roar ACro immediate AoE, Inner Fire ACif, and self-cast Berserk AIxk/Absk -> Bbsk preserving native Absk on Troll Berserkers, excluding enemies, buildings, neutral passive, hidden, dead and Locust dummies), independent 2-300s cyclic auto-cast timers for weaken and fortify (deferring during Ctrl+X drag and stopping on disconnect/map change), Ctrl+Z shop stock cooldown reset (stockStart + stockRegen + UI refresh), runtime Free Shops toggle (0 gold/lumber for all items and shop-sold units with exact restore and session/map reset), defeat, and pull with fog retry and dummy cleanup; persistent Ctrl+X drag on Reforged 3.0+ and Classic 1.29; game-window-scoped left-mouse repeat"
   },
   "fast_shop_copies": {
     "maps_tested": [
@@ -81,8 +81,16 @@
   },
   "frontend": {
     "build": "passed",
-    "literal_translations": 1318,
-    "font_characters": 1056,
+    "literal_translations": 1331,
+    "font_characters": 1059,
+    "frozen_offline_ui_check": {
+      "ok": true,
+      "classic_ok": true,
+      "legacy19_ok": true,
+      "workbench_ok": true,
+      "pending_pages": 0,
+      "elephant_controls": 129
+    },
     "layout": {
       "ok": true,
       "demo_only": true,

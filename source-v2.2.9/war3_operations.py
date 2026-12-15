@@ -31,6 +31,7 @@ OPERATIONS = {
     "fullclone_items": OperationSpec("fullclone_items", "war3_fullclone_items_protocol", b"fullclone_items_abi", b"BridgeFullCloneItemsQuery", False, True),
     "fullclone_battle": OperationSpec("fullclone_battle", "war3_fullclone_battle_protocol", b"fullclone_battle_abi", b"BridgeFullCloneBattleQuery", False, True),
     "fullclone_drag": OperationSpec("fullclone_drag", "war3_fullclone_drag_protocol", b"fullclone_drag_abi", b"BridgeFullCloneDragQuery", False, True),
+    "fullclone_shop": OperationSpec("fullclone_shop", "war3_fullclone_shop_protocol", b"fullclone_shop_abi", b"BridgeFullCloneShopQuery", False, True),
     "fullclone_army": OperationSpec("fullclone_army", "war3_fullclone_army_protocol", b"fullclone_army_abi", b"BridgeFullCloneArmyQuery", False, True),
     "fullclone": OperationSpec("fullclone", "war3_fullclone_protocol", b"fullclone_abi", b"BridgeFullCloneQuery", False, True),
     'unit_field': OperationSpec('unit_field','war3_unit_field_protocol',b'unit_field_abi',b'BridgeUnitFieldQuery',False,True),
