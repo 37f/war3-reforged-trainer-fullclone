@@ -68,9 +68,14 @@ class Packet(C.Structure):
     _pack_=4
     _fields_=[(n,C.c_uint32) for n in ('magic','version','bytes','pid','nonce','seq','ack','status','error','action','target','kind')]+[(n,C.c_int32) for n in ('a','b','c','delta')]+[(n,C.c_uint32) for n in ('expected_world','expected_player','expected_count')]+[(n,C.c_uint32*64) for n in ('expected_units','expected_types','expected_owners')]+[(n,C.c_uint32) for n in ('world','module_base','local_player','player_count','unit_count','applied','stage')]+[('players',PlayerRow*28),('units',UnitRow*64),('detail',UnitSpec),('created_count',C.c_uint32),('created',C.c_uint32*200),('warnings',C.c_uint32)]+[(n,C.c_float) for n in ('requested_x','requested_y','actual_x','actual_y')]+[('tech_count',C.c_uint32),('tech_codes',C.c_uint32*MAX_TECH_CODES)]
 
-K=C.WinDLL('kernel32',use_last_error=True);U=C.WinDLL('user32',use_last_error=True);PS=C.WinDLL('psapi',use_last_error=True)
+K=C.WinDLL('kernel32',use_last_error=True);U=C.WinDLL('user32',use_last_error=True);PS=C.WinDLL('psapi',use_last_error=True);WINMM=C.WinDLL('winmm')
 K.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];K.OpenProcess.restype=W.HANDLE
 K.CloseHandle.argtypes=[W.HANDLE];K.CloseHandle.restype=W.BOOL
+K.CreateEventW.argtypes=[C.c_void_p,W.BOOL,W.BOOL,W.LPCWSTR];K.CreateEventW.restype=W.HANDLE
+K.ResetEvent.argtypes=[W.HANDLE];K.ResetEvent.restype=W.BOOL
+K.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD];K.WaitForSingleObject.restype=W.DWORD
+WINMM.timeBeginPeriod.argtypes=[W.UINT];WINMM.timeBeginPeriod.restype=W.UINT
+WINMM.timeEndPeriod.argtypes=[W.UINT];WINMM.timeEndPeriod.restype=W.UINT
 K.QueryFullProcessImageNameW.argtypes=[W.HANDLE,W.DWORD,W.LPWSTR,C.POINTER(W.DWORD)];K.QueryFullProcessImageNameW.restype=W.BOOL
 K.GetProcessTimes.argtypes=[W.HANDLE,C.POINTER(W.FILETIME),C.POINTER(W.FILETIME),C.POINTER(W.FILETIME),C.POINTER(W.FILETIME)];K.GetProcessTimes.restype=W.BOOL
 PS.EnumProcesses.argtypes=[C.c_void_p,W.DWORD,C.POINTER(W.DWORD)];PS.EnumProcesses.restype=W.BOOL
@@ -176,7 +181,7 @@ class MouseLocationUnavailable(RuntimeError):
 class LegacyTrainer:
     def __init__(self,target_path=TARGET):
         self.target_path=str(target_path);self.pid=0;self.hwnd=0;self.identity=None
-        self.host=None;self.mapping=None;self.last=None;self.sequence=0;self.poisoned=False;self.needs_read=False;self.lock=threading.RLock()
+        self.host=None;self.mapping=None;self.ack_event=None;self.last=None;self.sequence=0;self.poisoned=False;self.needs_read=False;self.lock=threading.RLock()
         self._speed_world=0
         self.profile=json.loads((ROOT/'profile.json').read_text('utf8'));self.native_dir=ROOT/'legacy32'
         if C.sizeof(Packet)!=PACKET_BYTES:raise RuntimeError('修改器协议结构大小不符。')
@@ -190,6 +195,7 @@ class LegacyTrainer:
             self.pid,self.hwnd,self.identity=target
             self.nonce=secrets.randbits(32) or 1
             self.mapping=mmap.mmap(-1,C.sizeof(Packet),tagname=f'Local\\War3Legacy129-V{PROTOCOL_VERSION}-{self.pid}-{self.nonce:08x}')
+            self.ack_event=K.CreateEventW(None,False,False,f'Local\\War3Legacy129-Ack-V{PROTOCOL_VERSION}-{self.pid}-{self.nonce:08x}') or None
             self.message=U.RegisterWindowMessageW(f'War3Legacy129.BasicTrainer.v{PROTOCOL_VERSION}')
             # Keep x86 files in their own directory. A frozen x64 Python UCRT
             # beside a 32-bit EXE would otherwise be picked up by its loader.
@@ -221,6 +227,8 @@ class LegacyTrainer:
                 for i in range(p.expected_count):
                     unit=self.last.units[i];p.expected_units[i]=unit.handle;p.expected_types[i]=unit.type;p.expected_owners[i]=unit.owner
             self.mapping.seek(0);self.mapping.write(bytes(p))
+            ack_event=getattr(self,'ack_event',None)
+            if ack_event:K.ResetEvent(ack_event)
             if not U.PostMessageW(self.hwnd,self.message,self.nonce,0):raise C.WinError(C.get_last_error())
             deadline=time.monotonic()+5
             ack_at=Packet.ack.offset
@@ -236,6 +244,8 @@ class LegacyTrainer:
                             raise exc
                         if result.error>=0x80000000:self.poisoned=True
                         message=ERRORS.get(result.error,f'32位接口异常 0x{result.error:08X}。')
+                        if action==DRAG_MOUSE and result.error==127:
+                            message='请先选中存活的单位、建筑或地面物品，或将鼠标指向地面物品。'
                         if action==SUPPLY_PACK and result.error in (136,145,155,158,159):
                             stage_code=result.stage.to_bytes(4,'big').decode('ascii','replace')
                             if stage_code.isascii() and stage_code.isalnum():
@@ -255,7 +265,8 @@ class LegacyTrainer:
                     if not action and acknowledge:self.needs_read=False
                     return self._data(result)
                 if self.host.poll() is not None:raise RuntimeError('32位连接助手已退出。')
-                time.sleep(.001 if action==DRAG_MOUSE else .005)
+                if ack_event:K.WaitForSingleObject(ack_event,20)
+                else:time.sleep(.001 if action==DRAG_MOUSE else .005)
             self.poisoned=True;raise RuntimeError('游戏未在5秒内确认请求；不自动重试，请先核对游戏状态后重新连接。')
     def _log_error(self,result):
         try:
@@ -538,6 +549,94 @@ class LegacyTrainer:
                     retry=self._request(CLASSIC_BATTLE,kind=5,expected_world=world)
                     result['changed']=min(result['attempted'],result['changed']+retry['changed'])
             return result
+    def _drag_step_fast(self,kind,a=0,b=0,c=0):
+        if not self.mapping or not self.host or self.host.poll() is not None:
+            raise RuntimeError('尚未连接Legacy游戏。')
+        if self.poisoned:
+            raise RuntimeError('上次请求状态不确定，请先断开并核对游戏；本次不会重放操作。')
+        self.sequence=(self.sequence+1)&0x7fffffff or 1
+        seq=self.sequence
+        struct.pack_into('<12I4i',self.mapping,0,
+                         MAGIC,PROTOCOL_VERSION,PACKET_BYTES,self.pid,self.nonce,
+                         seq,0,1,0,DRAG_MOUSE,0,kind,a,b,c,0)
+        ack_event=getattr(self,'ack_event',None)
+        if ack_event:K.ResetEvent(ack_event)
+        if not U.PostMessageW(self.hwnd,self.message,self.nonce,0):
+            raise C.WinError(C.get_last_error())
+        deadline=time.monotonic()+5
+        ack_at=Packet.ack.offset
+        applied_at=Packet.applied.offset
+        while time.monotonic()<deadline:
+            if struct.unpack_from('<I',self.mapping,ack_at)[0]==seq:
+                hdr=struct.unpack_from('<12I4i',self.mapping,0)
+                if hdr[0]!=MAGIC or hdr[1]!=PROTOCOL_VERSION or hdr[2]!=PACKET_BYTES or hdr[3]!=self.pid or hdr[4]!=self.nonce:
+                    self.poisoned=True
+                    raise RuntimeError('连接响应身份不符。')
+                applied=struct.unpack_from('<I',self.mapping,applied_at)[0]
+                status,error,reply_kind=hdr[7],hdr[8],hdr[11]
+                if error>=0x80000000:self.poisoned=True
+                return status,error,reply_kind,applied
+            if self.host.poll() is not None:raise RuntimeError('32位连接助手已退出。')
+            if ack_event:K.WaitForSingleObject(ack_event,20)
+            else:time.sleep(.001)
+        self.poisoned=True
+        raise RuntimeError('游戏未在5秒内确认请求；不自动重试，请先核对游戏状态后重新连接。')
+    def drag_mouse_live(self,world,controls,current,stop,start_point,on_initial=None):
+        with self.lock:
+            if not self.last or self.last.world!=world:
+                raise ValueError('当前地图已变化，请重新读取')
+            initial=self._mouse_request(DRAG_MOUSE,kind=0)
+            if on_initial:on_initial(initial)
+            message=initial['message']
+            drag_item=initial['drag_item']
+            if not controls._held(self,current):
+                return message
+            if drag_item:
+                kind=1
+                a,b,c=(C.c_int32(v).value for v in drag_item)
+            else:
+                kind=2
+                a=b=c=0
+            # Seed the expected_world & locked selection slice once in shared memory;
+            # subsequent frames only patch the 64-byte header.
+            struct.pack_into('<3I',self.mapping,Packet.expected_world.offset,
+                             self.last.world,0,self.last.unit_count)
+            if kind==2:
+                eu_off=Packet.expected_units.offset
+                et_off=Packet.expected_types.offset
+                eo_off=Packet.expected_owners.offset
+                for i in range(self.last.unit_count):
+                    u=self.last.units[i]
+                    struct.pack_into('<I',self.mapping,eu_off+i*4,u.handle)
+                    struct.pack_into('<I',self.mapping,et_off+i*4,u.type)
+                    struct.pack_into('<I',self.mapping,eo_off+i*4,u.owner)
+            timer_ok=(WINMM.timeBeginPeriod(1)==0)
+            last_pt=start_point
+            idle=0
+            try:
+                while not stop.wait(.004) and controls._held(self,current):
+                    now=controls.mouse.point(self)
+                    if now is None:break
+                    if now==last_pt:
+                        idle+=1
+                        if idle<10:continue
+                        idle=0
+                    else:
+                        idle=0
+                    status,error,reply_kind,applied=self._drag_step_fast(kind,a,b,c)
+                    last_pt=now
+                    if error in (132,133,134):
+                        continue
+                    if error==105:
+                        return '地面物品已改变，已停止移动' if kind==1 else '选区或地图已改变，已停止移动'
+                    if error or status!=3:
+                        if applied:self.needs_read=True
+                        return f'拖动已停止（错误 {error}）'
+                    if applied:
+                        message='已定位地面物品' if kind==1 else f'已移动 {applied} 个单位或建筑'
+            finally:
+                if timer_ok:WINMM.timeEndPeriod(1)
+            return message
     def drag_mouse(self,world,previous=None):
         with self.lock:
             if not previous:
@@ -805,5 +904,7 @@ class LegacyTrainer:
                                 # A helper that rejected the connection may already have closed its pipe.
                                 pass
                 self.host=None
+            ack_event=getattr(self,'ack_event',None)
+            if ack_event:K.CloseHandle(ack_event);self.ack_event=None
             if self.mapping:self.mapping.close();self.mapping=None
             self.last=None;self.pid=0;self.hwnd=0;self.identity=None;self.poisoned=False;self.needs_read=False

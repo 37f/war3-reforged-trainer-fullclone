@@ -98,14 +98,23 @@ static int nearest_item(void* context,uintptr_t object,uint32_t handle) {
 int legacy_drag_mouse(Packet* p,NativeFns* n) {
     if(!p->world || p->world!=p->expected_world)return 105;
     if(p->kind>2)return 106;
+    uint32_t initial_kind=p->kind;
     if(p->kind!=2) {
         int error=mouse(p,n);
         if(error)return error;
         float radius=(!p->kind && !p->unit_count)?160.f:96.f;
         ItemPick pick={.n=n,.x=p->requested_x,.y=p->requested_y,.d2=radius*radius};
         if(!p->kind) {
-            error=n->ReadGroundItems(p,nearest_item,&pick);
-            if(error)return error;
+            uint32_t sel_handle=0;
+            uintptr_t sel_object=0;
+            if(n->ReadSelectedItem && n->ReadSelectedItem(p,&sel_object,&sel_handle) && sel_handle && sel_object) {
+                GroundItem sel_item={sel_handle,n->GetItemTypeId(sel_handle),sel_object};
+                if(sel_item.type && grounded(n,sel_item))pick.best=sel_item;
+            }
+            if(!pick.best.handle) {
+                error=n->ReadGroundItems(p,nearest_item,&pick);
+                if(error)return error;
+            }
         } else {
             pick.best=(GroundItem){(uint32_t)p->a,(uint32_t)p->b,(uintptr_t)(uint32_t)p->c};
             if(!pick.best.handle || !pick.best.object || !pick.best.type)return 105;
@@ -115,12 +124,22 @@ int legacy_drag_mouse(Packet* p,NativeFns* n) {
             if(!grounded(n,item))return 105;
             p->kind=1;p->a=item.handle;p->b=item.type;p->c=(int32_t)item.object;
             float x=pick.x,y=pick.y;
-            if(location(n,item.handle,x,y))return 0;
+            float cur_x=legacy_real(n->GetItemX(item.handle)),cur_y=legacy_real(n->GetItemY(item.handle));
+            float cur_dx=cur_x-x,cur_dy=cur_y-y;
+            if(isfinite(cur_x) && isfinite(cur_y) && cur_dx*cur_dx+cur_dy*cur_dy<1.f)return 0;
             ++p->applied;
             n->SetItemPosition(item.handle,&x,&y);
             if(!grounded(n,item))return 136;
-            float dx=legacy_real(n->GetItemX(item.handle))-pick.x,dy=legacy_real(n->GetItemY(item.handle))-pick.y;
-            return dx*dx+dy*dy<=256.f*256.f ? 0 : 145;
+            float ax=legacy_real(n->GetItemX(item.handle)),ay=legacy_real(n->GetItemY(item.handle));
+            return isfinite(ax) && isfinite(ay) && fabsf(ax)<=32768.f && fabsf(ay)<=32768.f ? 0 : 145;
+        }
+    }
+    if(!initial_kind) {
+        p->expected_count=p->unit_count;
+        for(unsigned i=0;i<p->unit_count && i<MAX_UNITS;++i) {
+            p->expected_units[i]=p->units[i].handle;
+            p->expected_types[i]=p->units[i].type;
+            p->expected_owners[i]=p->units[i].owner;
         }
     }
     p->kind=0;p->delta=1;p->action=TELEPORT;

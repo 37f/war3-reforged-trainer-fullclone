@@ -266,7 +266,7 @@ class DesktopBridgeApi:
         from war3_legacy_shortcuts import ShortcutInput
         input_state=ShortcutInput()
         lock=self.port.dispatch_lock
-        while not stop.wait(0.04):
+        while not stop.wait(0.015):
             if not lock.acquire(blocking=False):
                 input_state.reset()
                 continue

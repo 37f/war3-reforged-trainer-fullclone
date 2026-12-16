@@ -331,6 +331,29 @@ static int mock_shop_free(int enable, const uint32_t* sold, uint32_t sold_count,
     return 0;
 }
 
+static float drag_u1_x=100.f, drag_u1_y=100.f, drag_mx=400.f, drag_my=-350.f;
+static int drag_clamp_far;
+static void __cdecl drag_enum_one(uint32_t group,uint32_t p,uint32_t filter){CHECK(group==55 && p==11 && filter==0);group_index=1;}
+static uint32_t __cdecl drag_first_one(uint32_t group){(void)group;return group_index==1 ? 1 : 0;}
+static void __cdecl drag_move_u1(uint32_t u,float* x,float* y){
+    CHECK(u==1);
+    if(drag_clamp_far){drag_u1_x=*x-400.f;drag_u1_y=*y;}
+    else{drag_u1_x=*x;drag_u1_y=*y;}
+}
+static uint32_t __cdecl drag_get_u1_x(uint32_t u){(void)u;return bits(drag_u1_x);}
+static uint32_t __cdecl drag_get_u1_y(uint32_t u){(void)u;return bits(drag_u1_y);}
+static int drag_cursor(Packet* p,float* x,float* y){(void)p;*x=drag_mx;*y=drag_my;return 0;}
+static unsigned char __cdecl drag_not_struct(uint32_t u,int marker){(void)u;(void)marker;return 0;}
+
+static uint32_t drag_sel_item_handle;
+static int drag_selected_item(Packet* p,uintptr_t* obj,uint32_t* handle){
+    (void)p;
+    if(!drag_sel_item_handle){*obj=0;*handle=0;return 0;}
+    *handle=drag_sel_item_handle;
+    *obj=item_widget(drag_sel_item_handle);
+    return *obj!=0;
+}
+
 static void battle_tools(void){
     NativeFns world=n;
     world.Player=roster;world.GetWidgetLife=health;world.SetWidgetLife=life;world.KillUnit=defeat;
@@ -383,6 +406,43 @@ static void battle_tools(void){
     items[2].owned=1;p.applied=0;
     CHECK(legacy_drag_mouse(&p,&n)==105 && !p.applied);
     items[2].owned=0;items[2].x=12;items[2].y=24;items[3].x=13;items[3].y=24;
+    /* Fast unit drag: initial press (kind=0) auto-locks fresh selection without prior expected_count */
+    NativeFns drag=n;
+    drag.GroupEnumUnitsSelected=drag_enum_one;drag.FirstOfGroup=drag_first_one;
+    drag.SetUnitPosition=drag_move_u1;drag.GetUnitX=drag_get_u1_x;drag.GetUnitY=drag_get_u1_y;
+    drag.ReadMouseWorld=drag_cursor;drag.IsUnitType=drag_not_struct;
+    drag_u1_x=100.f;drag_u1_y=100.f;drag_mx=400.f;drag_my=-350.f;drag_clamp_far=0;
+    p=request(DRAG_MOUSE,0,8);p.kind=0;p.expected_count=0;
+    CHECK(legacy_drag_mouse(&p,&drag)==0 && p.kind==2 && p.expected_count==1 && p.expected_units[0]==1 && p.applied==1 && drag_u1_x==400.f && drag_u1_y==-350.f);
+    /* Follow-up unit drag (kind=2) skips legacy_collect player loop and sub-pixel no-op */
+    p.applied=0;p.player_count=0;
+    CHECK(legacy_execute(&p,&drag)==0 && p.kind==2 && p.player_count==0 && p.applied==0);
+    /* Follow-up unit drag across unpathable cliff/water (>256u pushback) stays smooth instead of error 129 */
+    drag_mx=620.f;drag_my=-200.f;drag_clamp_far=1;p.applied=0;p.player_count=0;
+    CHECK(legacy_execute(&p,&drag)==0 && p.kind==2 && p.player_count==0 && p.applied==1 && drag_u1_x==220.f && drag_u1_y==-200.f);
+    drag_clamp_far=0;
+    /* Follow-up item drag (kind=1) skips legacy_collect player loop completely */
+    items[2].x=410;items[2].y=-350;drag_mx=480.f;drag_my=-320.f;
+    Packet ip=request(DRAG_MOUSE,0,9);ip.kind=1;ip.a=2;ip.b=RING;ip.c=20002;ip.player_count=0;
+    CHECK(legacy_execute(&ip,&drag)==0 && ip.kind==1 && ip.player_count==0 && ip.applied==1 && items[2].x==480.f && items[2].y==-320.f);
+    items[2].x=12;items[2].y=24;
+    /* Selected ground item: moves far-away selected item (items[1] at 1,2) straight to cursor (480,-320) */
+    drag.ReadSelectedItem=drag_selected_item;
+    drag_sel_item_handle=1;items[1].x=1.f;items[1].y=2.f;items[1].owned=0;items[1].visible=1;
+    items[2].x=480.f;items[2].y=-320.f;
+    Packet sp=request(DRAG_MOUSE,0,10);sp.unit_count=sp.expected_count=0;
+    CHECK(legacy_drag_mouse(&sp,&drag)==0 && sp.kind==1 && sp.a==1 && sp.b==POTION && sp.c==20001 && sp.applied==1 && items[1].x==480.f && items[1].y==-320.f && items[2].x==480.f);
+    /* Follow-up drag on locked selected item moves smoothly without legacy_collect */
+    drag_mx=520.f;drag_my=-280.f;sp.applied=0;sp.player_count=0;
+    CHECK(legacy_execute(&sp,&drag)==0 && sp.kind==1 && sp.player_count==0 && sp.applied==1 && items[1].x==520.f && items[1].y==-280.f);
+    /* Owned selected item falls back cleanly to cursor-hover item (items[2]) */
+    items[1].owned=1;drag_mx=490.f;drag_my=-320.f;
+    sp=request(DRAG_MOUSE,0,11);sp.unit_count=sp.expected_count=0;
+    CHECK(legacy_drag_mouse(&sp,&drag)==0 && sp.kind==1 && sp.a==2 && sp.applied==1 && items[2].x==490.f && items[2].y==-320.f);
+    items[1].owned=0;items[1].x=1.f;items[1].y=2.f;items[2].x=12.f;items[2].y=24.f;drag_sel_item_handle=0;
+    /* Selection mismatch on follow-up drag (kind=2) returns 105 */
+    p.expected_units[0]=99;p.applied=0;
+    CHECK(legacy_execute(&p,&drag)==105 && !p.applied);
 }
 
 int main(void){

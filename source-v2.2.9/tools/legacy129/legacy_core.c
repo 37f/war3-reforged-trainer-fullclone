@@ -43,7 +43,34 @@ int legacy_collect(Packet* p,NativeFns* n){
     }
     n->DestroyGroup(group);p->stage=900;return 0;
 }
+static int legacy_collect_selection_fast(Packet* p,NativeFns* n){
+    p->stage=20;uint32_t local=n->GetLocalPlayer(),group=0,u=0;
+    p->unit_count=0;
+    if(!local)return 104;
+    p->stage=21;int owner=n->GetPlayerId(local);if(owner<0 || owner>=MAX_PLAYERS)return 104;
+    p->local_player=(uint32_t)owner;
+    p->stage=25;group=n->CreateGroup();if(!group)return 104;
+    p->stage=26;n->GroupEnumUnitsSelected(group,local,0);
+    while((u=n->FirstOfGroup(group))!=0){
+        if(p->unit_count>=MAX_UNITS){n->DestroyGroup(group);return 111;}
+        UnitRow* r=&p->units[p->unit_count++];
+        r->handle=u;
+        r->type=n->GetUnitTypeId(u);
+        r->owner=n->GetPlayerId(n->GetOwningPlayer(u));
+        if(!r->type || r->owner>=28){n->DestroyGroup(group);return 104;}
+        n->GroupRemoveUnit(group,u);
+        if(n->FirstOfGroup(group)==u){n->DestroyGroup(group);return 104;}
+    }
+    n->DestroyGroup(group);p->stage=900;return 0;
+}
 int legacy_execute(Packet* p,NativeFns* n){
+    if(p->action==DRAG_MOUSE && (p->kind==1 || p->kind==2)){
+        if(p->kind==2){
+            int ferr=legacy_collect_selection_fast(p,n);
+            if(ferr)return ferr;
+        }
+        return legacy_drag_mouse(p,n);
+    }
     int err=legacy_collect(p,n);if(err || p->action==READ)return err;
     if(p->action==DRAG_MOUSE)return legacy_drag_mouse(p,n);
     if(p->action==SHOP_RESET || p->action==SHOP_FREE){

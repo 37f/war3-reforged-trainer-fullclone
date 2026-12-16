@@ -5,7 +5,8 @@
 #include "legacy_protocol.h"
 #include "legacy_cursor.h"
 #include "profile_native.h"
-static HANDLE mapping=0;static Packet* shared=0;static uint32_t cookie=0;static int poisoned=0;
+static HANDLE mapping=0,ack_event=0;static Packet* shared=0;static uint32_t cookie=0;static int poisoned=0;
+static uintptr_t bound_base=0;
 static NativeFns n;
 static HWND request_window;
 static uintptr_t (__cdecl *resolve_unit)(uint32_t);
@@ -13,6 +14,7 @@ static unsigned char (__cdecl *game_reports_vulnerable)(uint32_t);
 static int (__attribute__((thiscall)) *check_stock_target_order)(uintptr_t,int,int,int,uintptr_t);
 static uintptr_t (__attribute__((thiscall)) *decode_link)(void*);
 static int (__attribute__((thiscall)) *cursor_ray)(uintptr_t,float*,int);
+static int (__attribute__((thiscall)) *cursor_ray_ui)(uintptr_t,float,float,float*,uint32_t);
 static void (__attribute__((thiscall)) *relocate_unit)(uintptr_t,float*,float*,int,int,int,int,int,int,int,int);
 static void (__cdecl *world_rect_bounds)(float*,int);
 static void (__cdecl *enumerate_item_widgets)(float*,int,int,int,int,int (__cdecl *)(uintptr_t,void*),void*);
@@ -28,6 +30,7 @@ static uint32_t (__attribute__((thiscall)) *item_widget_handle)(uintptr_t,uintpt
 #define SHOP_ABILITY_NOTIFY_UI_RVA 0x6e070u
 #define SHOP_ITEM_DATA_RVA         0xd3f270u
 #define SHOP_UNIT_DATA_RVA         0xd3e8d8u
+#define SELECTION_VTABLE_RVA       0xa7b328u
 #define SHOP_BACKUP_MAX            4096u
 
 typedef struct {
@@ -321,6 +324,48 @@ static int read_ground_items(Packet* p,int (*visit)(void*,uintptr_t,uint32_t),vo
     return 0;
 }
 
+/* Read the locally selected ground CItem from CSelectionWar3 (verified on
+ * 1.29.2.9231: local widget at +0x1e4, local unit count at +0x1f8, synced
+ * widget at +0x1a8). Rejects destructables via CWidget::GetClassId == 'item'. */
+static int read_selected_item(Packet* p,uintptr_t* out_object,uint32_t* out_handle){
+    *out_object=0;*out_handle=0;
+    uintptr_t world=(uintptr_t)p->world,base=(uintptr_t)p->module_base;
+    if(!world || !base || p->local_player>=MAX_PLAYERS)return 0;
+    if(!shop_readable(world,0x58u+(size_t)MAX_PLAYERS*sizeof(uintptr_t)))return 0;
+    uint32_t count=*(const uint32_t*)(world+0x54u);
+    if(p->local_player>=count)return 0;
+    uintptr_t player_obj=*(const uintptr_t*)(world+0x58u+(uintptr_t)p->local_player*sizeof(uintptr_t));
+    if(!shop_readable(player_obj,0x38u))return 0;
+    uintptr_t sel=*(const uintptr_t*)(player_obj+0x34u);
+    if(!shop_readable(sel,0x200u) || *(const uintptr_t*)sel!=base+SELECTION_VTABLE_RVA)return 0;
+    uintptr_t local_widget=*(const uintptr_t*)(sel+0x1e4u);
+    uint32_t local_units=*(const uint32_t*)(sel+0x1f8u);
+    uintptr_t sync_widget=*(const uintptr_t*)(sel+0x1a8u);
+    uintptr_t candidates[2];
+    unsigned cand_count=0;
+    if(local_widget)candidates[cand_count++]=local_widget;
+    if(sync_widget && !local_widget && local_units==0 && p->unit_count==0){
+        candidates[cand_count++]=sync_widget;
+    }
+    if(!cand_count)return 0;
+    uintptr_t manager=game_handle_manager(world);
+    uint32_t want_class=item_widget_class();
+    if(!manager || !want_class)return 0;
+    for(unsigned i=0;i<cand_count;++i){
+        uintptr_t obj=candidates[i];
+        if(!shop_readable(obj,0x18u))continue;
+        const uintptr_t* vt=*(const uintptr_t**)obj;
+        if(!shop_readable((uintptr_t)vt,8u*sizeof(uintptr_t)))continue;
+        uint32_t (__attribute__((thiscall)) *get_class)(uintptr_t)=(void*)vt[7];
+        if(!get_class || get_class(obj)!=want_class)continue;
+        uint32_t handle=item_widget_handle(manager,obj,0);
+        if(!handle || n.ResolveItemWidget(handle)!=obj)continue;
+        *out_object=obj;*out_handle=handle;
+        return 1;
+    }
+    return 0;
+}
+
 static int place_building(uint32_t handle,float x,float y){
     uintptr_t object=resolve_unit(handle);
     if(!object || (*(const uintptr_t**)object)[0x180/sizeof(uintptr_t)]!=(uintptr_t)relocate_unit)return 103;
@@ -345,9 +390,34 @@ static int read_mouse_world(Packet* p,float* x,float* y){
     if(!gui || *(const uintptr_t*)gui!=base+CURSOR_GUI_VTABLE_RVA)return MOUSE_UNAVAILABLE;
     uintptr_t frame=*(const uintptr_t*)(gui+CURSOR_WORLD_FRAME_OFFSET);
     if(!frame || *(const uintptr_t*)frame!=base+CURSOR_WORLD_FRAME_VTABLE_RVA)return MOUSE_UNAVAILABLE;
-    const float* input=(const float*)(base+CURSOR_CURSOR_INPUT_RVA);
     const float* viewport=(const float*)(frame+CURSOR_VIEWPORT_OFFSET);
     p->stage=1324;
+    if(p->action==DRAG_MOUSE && cursor_ray_ui){
+        if(area.right<=0 || area.bottom<=0 || cursor.x<0 || cursor.y<0 ||
+            cursor.x>=area.right || cursor.y>=area.bottom)return MOUSE_UNAVAILABLE;
+        float ui_x=0.8f*(float)cursor.x/(float)area.right;
+        float ui_y=0.6f*(1.f-(float)cursor.y/(float)area.bottom);
+        if(!legacy_viewport_contains(ui_x,ui_y,viewport))return MOUSE_UNAVAILABLE;
+        p->stage=1325;
+        float point[3];
+        if(!cursor_ray_ui(frame,ui_x,ui_y,point,0) || !isfinite(point[0]) || !isfinite(point[1]) ||
+            !isfinite(point[2]) || fabsf(point[0])>32768 || fabsf(point[1])>32768)return MOUSE_UNAVAILABLE;
+        float bounds[4]={0};
+        world_rect_bounds(bounds,0);
+        if(isfinite(bounds[0]) && isfinite(bounds[1]) && isfinite(bounds[2]) && isfinite(bounds[3])){
+            /* CRect in 1.29 is {min_y, min_x, max_y, max_x}. */
+            float min_y=bounds[0]+32.f, min_x=bounds[1]+32.f, max_y=bounds[2]-32.f, max_x=bounds[3]-32.f;
+            if(min_x<max_x && min_y<max_y){
+                if(point[0]<min_x)point[0]=min_x;
+                if(point[0]>max_x)point[0]=max_x;
+                if(point[1]<min_y)point[1]=min_y;
+                if(point[1]>max_y)point[1]=max_y;
+            }
+        }
+        *x=point[0];*y=point[1];
+        return 0;
+    }
+    const float* input=(const float*)(base+CURSOR_CURSOR_INPUT_RVA);
     int status=legacy_cursor_status(cursor.x,cursor.y,area.right,area.bottom,input,viewport);
     if(status==CURSOR_OUTSIDE)return MOUSE_UNAVAILABLE;
     if(status==CURSOR_PENDING)return MOUSE_INPUT_PENDING;
@@ -378,6 +448,7 @@ static int read_abilities(uint32_t unit,AbilityRow* rows,uint32_t* count,uint32_
     return 0;
 }
 static int bind_native(uintptr_t base){
+    if(bound_base==base)return 0;
     IMAGE_DOS_HEADER* dos=(void*)base;IMAGE_NT_HEADERS32* pe=(void*)(base+dos->e_lfanew);
     if(dos->e_magic!=IMAGE_DOS_SIGNATURE || pe->Signature!=IMAGE_NT_SIGNATURE || pe->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 || pe->FileHeader.TimeDateStamp!=PROFILE_TIMESTAMP || pe->OptionalHeader.SizeOfImage!=PROFILE_SIZE)return 103;
     uintptr_t addresses[FN_COUNT];uint32_t shift=(uint32_t)base-0x400000;
@@ -401,6 +472,15 @@ static int bind_native(uintptr_t base){
     BIND(SetUnitPosition);BIND(GetCameraTargetPositionX);BIND(GetCameraTargetPositionY);BIND(GroupEnumUnitsOfPlayer);BIND(IsUnitHidden);BIND(ResolveUnit);
     BIND(PanCameraToTimed);
     BIND(SetUnitX);BIND(SetUnitY);cursor_ray=(void*)addresses[FN_CursorRay];n.ReadMouseWorld=read_mouse_world;
+    cursor_ray_ui=0;
+    {
+        const uint8_t* cr=(const uint8_t*)(uintptr_t)cursor_ray;
+        if(cr[0x31]==0xe8){
+            int32_t rel=0;memcpy(&rel,cr+0x32,4);
+            uintptr_t target=(uintptr_t)cr+0x36u+(uintptr_t)(intptr_t)rel;
+            if(target==base+0x20dd70u)cursor_ray_ui=(void*)target;
+        }
+    }
     relocate_unit=(void*)addresses[FN_RelocateUnit];n.PlaceBuilding=place_building;
     resolve_unit=n.ResolveUnit;decode_link=(void*)addresses[FN_DecodeAbilityLink];n.ReadAbilities=read_abilities;
     BIND(SetUnitExploded);BIND(KillUnit);BIND(SetUnitInvulnerable);BIND(UnitResetCooldown);
@@ -423,6 +503,7 @@ static int bind_native(uintptr_t base){
     game_handle_manager=(void*)addresses[FN_GameHandleManager];
     item_widget_handle=(void*)addresses[FN_ItemWidgetHandle];
     n.ReadGroundItems=read_ground_items;
+    n.ReadSelectedItem=read_selected_item;
     BIND(BlzGetUnitAbilityCooldownRemaining);BIND(BlzEndUnitAbilityCooldown);
     BIND(GetSimulationRate);BIND(SetSimulationRate);n.CanSetSimulationRate=can_set_simulation_rate;
     BIND(UnitSetConstructionProgress);BIND(UnitSetUpgradeProgress);
@@ -434,6 +515,7 @@ static int bind_native(uintptr_t base){
     n.CollectShopSoldUnits=collect_shop_sold_units;
     n.NotifyShopUnit=notify_shop_unit;
     n.ShopFreeToggle=shop_free_toggle;
+    bound_base=base;
     return 0;
 }
 static uint32_t __cdecl execute_guarded(void* arg){
@@ -451,12 +533,15 @@ static uint32_t __cdecl execute_guarded(void* arg){
 }
 static int connect_mapping(uint32_t nonce){
     if(shared && cookie==nonce)return 1;
+    if(ack_event){CloseHandle(ack_event);ack_event=0;}
     if(shared){UnmapViewOfFile(shared);CloseHandle(mapping);shared=0;mapping=0;}
     wchar_t name[128];swprintf(name,128,L"Local\\War3Legacy129-V%u-%lu-%08lx",LEGACY_VERSION,GetCurrentProcessId(),(unsigned long)nonce);
     mapping=OpenFileMappingW(FILE_MAP_ALL_ACCESS,FALSE,name);if(!mapping)return 0;
     shared=MapViewOfFile(mapping,FILE_MAP_ALL_ACCESS,0,0,sizeof(Packet));
     if(!shared){CloseHandle(mapping);mapping=0;return 0;}
     if(shared->magic!=LEGACY_MAGIC || shared->version!=LEGACY_VERSION || shared->bytes!=sizeof(Packet) || shared->pid!=GetCurrentProcessId() || shared->nonce!=nonce){UnmapViewOfFile(shared);CloseHandle(mapping);shared=0;mapping=0;return 0;}
+    swprintf(name,128,L"Local\\War3Legacy129-Ack-V%u-%lu-%08lx",LEGACY_VERSION,GetCurrentProcessId(),(unsigned long)nonce);
+    ack_event=OpenEventW(EVENT_MODIFY_STATE,FALSE,name);
     cookie=nonce;poisoned=0;return 1;
 }
 __declspec(dllexport) LRESULT CALLBACK LegacyHook(int code,WPARAM w,LPARAM l){
@@ -479,6 +564,7 @@ __declspec(dllexport) LRESULT CALLBACK LegacyHook(int code,WPARAM w,LPARAM l){
                 if(fault){error=fault;poisoned=1;}
                 uint32_t seq=local.seq;local.error=error;local.status=error?4:3;local.ack=0;
                 memcpy(shared,&local,sizeof(local));MemoryBarrier();InterlockedExchange((LONG*)&shared->ack,seq);
+                if(ack_event)SetEvent(ack_event);
             }
             msg->message=WM_NULL;msg->wParam=0;msg->lParam=0;
         }
@@ -487,6 +573,6 @@ __declspec(dllexport) LRESULT CALLBACK LegacyHook(int code,WPARAM w,LPARAM l){
 }
 BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved){
     if(reason==DLL_PROCESS_ATTACH)DisableThreadLibraryCalls(instance);
-    if(reason==DLL_PROCESS_DETACH){if(shared)UnmapViewOfFile(shared);if(mapping)CloseHandle(mapping);}
+    if(reason==DLL_PROCESS_DETACH){if(ack_event)CloseHandle(ack_event);if(shared)UnmapViewOfFile(shared);if(mapping)CloseHandle(mapping);}
     return TRUE;
 }

@@ -82,6 +82,7 @@ static int move_selected(Packet* p, NativeFns* n) {
         float before_x = legacy_real(n->GetUnitX(unit->handle)), before_y = legacy_real(n->GetUnitY(unit->handle));
         if (!isfinite(before_x) || !isfinite(before_y)) return 128;
         if (position_matches(before_x,before_y,x,y)) continue;
+        if (p->delta == 1 && fabsf(before_x - x) < 1.f && fabsf(before_y - y) < 1.f) continue;
         int building=n->IsUnitType(unit->handle, UNIT_STRUCTURE);
         ++p->applied;
         float actual_x, actual_y;
@@ -105,15 +106,18 @@ static int move_selected(Packet* p, NativeFns* n) {
             }
             if(!position_matches(actual_x,actual_y,x,y))p->warnings|=16;
             if(position_matches(actual_x,actual_y,before_x,before_y)){--p->applied;continue;}
+        } else if (p->delta == 1) {
+            float tx=x,ty=y;
+            n->SetUnitPosition(unit->handle,&tx,&ty);
+            if (!same_unit(n, unit)) return 105;
+            actual_x=legacy_real(n->GetUnitX(unit->handle));
+            actual_y=legacy_real(n->GetUnitY(unit->handle));
+            if (!isfinite(actual_x) || !isfinite(actual_y) || fabsf(actual_x)>32768.f || fabsf(actual_y)>32768.f) return 129;
         } else {
             float tx=x,ty=y;
             n->SetUnitPosition(unit->handle,&tx,&ty);
             if (!same_unit(n, unit)) return 105;
             int error=legacy_exact_position(n,unit->handle,unit->object,x,y,&actual_x,&actual_y);
-            if (error == 129 && p->delta == 1 && isfinite(actual_x) && isfinite(actual_y) &&
-                fabsf(actual_x - x) <= 256.f && fabsf(actual_y - y) <= 256.f) {
-                error = 0;
-            }
             if (error) return error;
         }
         if (!same_unit(n, unit)) return 105;

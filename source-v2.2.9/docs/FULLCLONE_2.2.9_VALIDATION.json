@@ -1,12 +1,12 @@
 {
-  "edition": "v2.2.9 FullClone R39 (shop cooldown/free-shops, cyclic battle timers & berserk fortify)",
+  "edition": "v2.2.9 FullClone R39 (shop cooldown/free-shops, cyclic battle timers, berserk fortify & Classic 1.29 smooth Ctrl+X + selected item drag)",
   "file_version": "2.2.9.39",
-  "date_local": "2026-12-15",
+  "date_local": "2026-12-16",
   "build_target": "Windows x64",
   "executable": {
     "name": "War3ReforgedTrainer-v2.2.9-FullClone-R39.exe",
-    "sha256": "1E5091F0511843421814D3AFB8EC50951DAB32C7C84E674F8B6C07BBA0EDF80F",
-    "bytes": 31916606
+    "sha256": "D421EC7D9FEA50556CE7EB32702E35A1736FF1C1867CD556B4EFCB7FFB7F90DD",
+    "bytes": 31921823
   },
   "source": {
     "fullclone": {
@@ -32,25 +32,27 @@
       "tools\\war3_bridge_24268.dll": "485FE294D51918D49E5BFAAA226A0C0CFB1A62936121FBE2A032923228043606",
       "tools\\war3_mpq.dll": "6CD644F3C091C2FFF6430CBF612DBBF6657D8508941FBA2E925CAADFA7A04DA6",
       "tools\\war3_speed_clock.dll": "91FB4F87344EBA12EB21759EF426437601EFB93C256F6F82ADB22B92BCC2685E",
-      "tools\\war3_talent_icon_display.dll": "54C0EDD2D639EB4AFD203D5A4222F13814A3ABD27BD694AACBA52545586DE386"
+      "tools\\war3_talent_icon_display.dll": "54C0EDD2D639EB4AFD203D5A4222F13814A3ABD27BD694AACBA52545586DE386",
+      "assets\\legacy129\\legacy32\\legacy_bridge32_v20.dll": "38315EE48E2C03CD2249F443AE4776D46F4E5086526EDEFD05ED615D9A24086C",
+      "assets\\legacy129\\legacy32\\legacy_host32_v20.exe": "020891B8D7950E32CF6D7FDCE767F4F2531C6A53E072B24EF0A41F433556FF02"
     }
   },
   "tests": {
     "suite": "python -m pytest -q tests",
-    "passed": 723,
+    "passed": 724,
     "skipped": 1,
     "test_v229_integration_included": 14,
-    "test_battle_tools_included": 19,
+    "test_battle_tools_included": 20,
     "test_fast_shop_included": 8,
     "classic_c_fixtures": {
       "diplomacy_assertions": 25,
       "team_assertions": 20,
-      "extended_assertions": 263,
+      "extended_assertions": 282,
       "clone_fixture": true,
       "protocol_version": 20
     },
     "skill_replacement": "simulated hero selection, learned and unlearned slots, rollback, duplicate or stale targets",
-    "battle_and_drag": "offline C & Python fixtures verify full-map enemy weaken (4 debuffs: Cripple ACcr, Slow ACsw, Curse ACcs, Faerie Fire ACff), ally-only fortify (4 buffs: Bloodlust ACbl, Roar ACro immediate AoE, Inner Fire ACif, and self-cast Berserk AIxk/Absk -> Bbsk preserving native Absk on Troll Berserkers, excluding enemies, buildings, neutral passive, hidden, dead and Locust dummies), independent 2-300s cyclic auto-cast timers for weaken and fortify (deferring during Ctrl+X drag and stopping on disconnect/map change), Ctrl+Z shop stock cooldown reset (stockStart + stockRegen + UI refresh), runtime Free Shops toggle (0 gold/lumber for all items and shop-sold units with exact restore and session/map reset), defeat, and pull with fog retry and dummy cleanup; persistent Ctrl+X drag on Reforged 3.0+ and Classic 1.29; game-window-scoped left-mouse repeat"
+    "battle_and_drag": "offline C & Python fixtures verify full-map enemy weaken (4 debuffs: Cripple ACcr, Slow ACsw, Curse ACcs, Faerie Fire ACff), ally-only fortify (4 buffs: Bloodlust ACbl, Roar ACro immediate AoE, Inner Fire ACif, and self-cast Berserk AIxk/Absk -> Bbsk preserving native Absk on Troll Berserkers, excluding enemies, buildings, neutral passive, hidden, dead and Locust dummies), independent 2-300s cyclic auto-cast timers for weaken and fortify (deferring during Ctrl+X drag and stopping on disconnect/map change), Ctrl+Z shop stock cooldown reset (stockStart + stockRegen + UI refresh), runtime Free Shops toggle (0 gold/lumber for all items and shop-sold units with exact restore and session/map reset), defeat, and pull with fog retry and dummy cleanup; persistent Ctrl+X drag on Reforged 3.0+ and Classic 1.29 (live WorldFrame::RayFromUI raycast, named ack_event + 1ms timer, 64-byte fast drag loop, cliff/water pathing tolerance, and CSelectionWar3 selected ground-item detection); game-window-scoped left-mouse repeat"
   },
   "fast_shop_copies": {
     "maps_tested": [

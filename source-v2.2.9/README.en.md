@@ -2,7 +2,7 @@
 
 # Warcraft III Trainer · v2.2.9 FullClone R39
 
-> **FullClone R39** builds on R38 and upstream v2.2.9 with **Ctrl+Z shop stock cooldown reset**, **Free Shops (0-cost toggle and exact price restore)**, **independent cyclic auto-cast timers (2–300 s) for Weaken All Enemies & Empower Allies**, and **Berserk (Orc Troll Berserker) added to Empower Allies** across both Reforged 3.0+ and Classic 1.29.2.9231. All four layouts, smooth hold-to-drag `Ctrl+X`, hold-left-click auto-repeat, and fast-restock map copies remain included. See the [R39 notes in Chinese](FULLCLONE_2.2.9_说明.md).
+> **FullClone R39** builds on R38 and upstream v2.2.9 with **Ctrl+Z shop stock cooldown reset**, **Free Shops (0-cost toggle and exact price restore)**, **independent cyclic auto-cast timers (2–300 s) for Weaken All Enemies & Empower Allies**, **Berserk (Orc Troll Berserker) added to Empower Allies**, and **Classic 1.29 smooth `Ctrl+X` drag & selected ground-item move** across both Reforged 3.0+ and Classic 1.29.2.9231. All four layouts, hold-left-click auto-repeat, and fast-restock map copies remain included. See the [R39 notes in Chinese](FULLCLONE_2.2.9_说明.md).
 
 A Warcraft-style desktop interface for editing units, abilities, items, and resources, with batch editing. Save and restore equipment, talents, and items from 30-slot backpacks for one hero or all selected heroes. Loadouts can be imported and exported. Prepare map definitions, extract saves, search and export custom objects and upgrades, or embed classic HKE menus into map copies for independent in-game use.
 

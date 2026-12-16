@@ -135,6 +135,7 @@ typedef struct {
     uint32_t (__cdecl *GetItemType)(uint32_t),(__cdecl *ConvertItemType)(int);
     uintptr_t (__cdecl *ResolveItemWidget)(uint32_t);
     int (*ReadGroundItems)(Packet*,int (*)(void*,uintptr_t,uint32_t),void*);
+    int (*ReadSelectedItem)(Packet*,uintptr_t*,uint32_t*);
     uint32_t (__cdecl *BlzGetUnitAbilityCooldownRemaining)(uint32_t,uint32_t);
     void (__cdecl *BlzEndUnitAbilityCooldown)(uint32_t,uint32_t);
     float (__cdecl *GetSimulationRate)(void);

@@ -896,3 +896,57 @@ def test_battle_timer_cycle_defer_on_drag_and_stop_on_disconnect(monkeypatch):
     time.sleep(0.05)
     assert p.battle_timer_options()['weaken']['enabled'] is False
 
+
+def test_legacy_drag_mouse_live_fast_header_and_error_handling(monkeypatch):
+    import war3_legacy_backend as legacy
+    trainer=legacy.LegacyTrainer.__new__(legacy.LegacyTrainer)
+    trainer.lock=threading.RLock()
+    trainer.pid=71;trainer.hwnd=1234;trainer.nonce=0x55aa;trainer.message=0x9001
+    trainer.sequence=1;trainer.poisoned=False;trainer.needs_read=False
+    trainer.ack_event=None
+    trainer.host=Obj(poll=lambda:None)
+    trainer.mapping=bytearray(legacy.PACKET_BYTES)
+    unit=legacy.UnitRow(handle=1,type=0x68666f6f,owner=0)
+    pkt=legacy.Packet(world=99,unit_count=1)
+    pkt.units[0]=unit
+    trainer.last=pkt
+
+    initial_calls=[]
+    def fake_mouse_req(action,**args):
+        initial_calls.append((action,dict(args)))
+        return dict(world=99,units=[dict(handle=1,type_raw=0x68666f6f,owner=0)],
+                    drag_item=(),message='已移动 1 个单位或建筑')
+    trainer._mouse_request=fake_mouse_req
+
+    # Simulate PostMessageW -> in-process LegacyHook handling fast 64-byte header replies
+    step_results=[(3,0,2,1),(4,134,2,0),(4,132,2,0),(4,105,2,0)]
+    seen_fast=[]
+    def fake_post(hwnd,msg,wp,lp):
+        hdr=struct.unpack_from('<12I4i',trainer.mapping,0)
+        eu=struct.unpack_from('<I',trainer.mapping,legacy.Packet.expected_units.offset)[0]
+        ew=struct.unpack_from('<I',trainer.mapping,legacy.Packet.expected_world.offset)[0]
+        seen_fast.append((hdr[9],hdr[11],ew,eu))
+        st,err,rk,app=step_results.pop(0)
+        struct.pack_into('<12I4i',trainer.mapping,0,
+                         hdr[0],hdr[1],hdr[2],hdr[3],hdr[4],hdr[5],hdr[5],
+                         st,err,hdr[9],hdr[10],rk,hdr[12],hdr[13],hdr[14],hdr[15])
+        struct.pack_into('<I',trainer.mapping,legacy.Packet.applied.offset,app)
+        return True
+    monkeypatch.setattr(legacy.U,'PostMessageW',fake_post)
+    monkeypatch.setattr(legacy.WINMM,'timeBeginPeriod',lambda ms:0)
+    monkeypatch.setattr(legacy.WINMM,'timeEndPeriod',lambda ms:0)
+
+    pts=[(10,10),(15,15),(20,20),(25,25),(30,30)]
+    ctrl=Obj(
+        _held=lambda t,cur:bool(pts),
+        mouse=Obj(point=lambda t:pts.pop(0) if pts else None),
+    )
+    stop=Obj(wait=lambda s:False,is_set=lambda:False)
+    updates=[]
+    msg=trainer.drag_mouse_live(99,ctrl,'legacy:71:2',stop,(5,5),on_initial=updates.append)
+    assert initial_calls==[(legacy.DRAG_MOUSE,dict(kind=0))]
+    assert len(updates)==1
+    assert seen_fast==[(legacy.DRAG_MOUSE,2,99,1)]*4
+    assert msg=='选区或地图已改变，已停止移动'
+
+

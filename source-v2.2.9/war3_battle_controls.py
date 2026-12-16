@@ -430,6 +430,12 @@ class PointerControls:
                     return drag_reforged_live(trainer,self,current,stop,point)
                 finally:
                     stop.set()
+            game=self.api._legacy
+            if hasattr(trainer,'drag_mouse_live'):
+                try:
+                    return trainer.drag_mouse_live(game.data['world'],self,current,stop,point,on_initial=game.update)
+                finally:
+                    stop.set()
             previous,message=self._step(trainer,None)
             if self._held(trainer,current):
                 threading.Thread(target=self._follow,args=(stop,trainer,current,previous,point),

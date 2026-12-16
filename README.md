@@ -9,7 +9,8 @@
 - **`Ctrl+Z` 同步刷新技能与商店冷却**：按 `Ctrl+Z`（或点击「重置技能冷却」）时，除重置选中单位技能冷却外，还会同步清除选中及己方/友军/中立被动商店的首次到货等待与补货计时并补满库存、刷新界面（未选中单位也可触发）；面板另提供「刷新商店冷却」按钮。
 - **商店免费（0 元购 / 一键恢复原价）**：大象面板一键将本局所有物品及商店可雇佣单位/英雄改为 0 金币 0 木材（不动普通兵营造价），再次点击校验后完整恢复原价；断连或切图自动重置。
 - **全屏弱化 & 全军强化定时循环 + 狂暴**：大象面板新增独立定时循环开关与间隔设置（2–300 秒，拖动 `Ctrl+X` 时自动避让，切图/断连自动停止）；**全军强化**新增兽族巨魔狂战士 **狂暴（`Bbsk`）**（与嗜血术、咆哮、心灵之火同施，无科技前置、无蓝耗、不打断移动/攻击，保留巨魔狂战士原生 `Absk`）。
-- 完整保留 R38 的 `Ctrl+X` 单位/建筑/选中地面物品丝滑拖动、按住左键连点、全屏弱化/秒杀/吸怪、「所有商城无 CD」快速补货地图副本及原作者 v2.2.9 全部功能。
+- **经典版 1.29 `Ctrl+X` 丝滑连续拖动与选中地面物品移动**：1.29 接入实时 `WorldFrame::RayFromUI` 地形射线、命名事件即时唤醒 + `1ms` 定时器精度与 64 字节轻包头直连拖动循环，消除快速滑鼠标卡顿并支持跨悬崖/水面容错；同步对齐重制版 3.0+，经 `CSelectionWar3` 读取当前**选中的地面物品**，支持远距直接 `Ctrl+X` 移动/拖动。
+- 完整保留 R38 的 `Ctrl+X` 单位/建筑/地面物品丝滑拖动、按住左键连点、全屏弱化/秒杀/吸怪、「所有商城无 CD」快速补货地图副本及原作者 v2.2.9 全部功能。
 
 - [正式发布与下载](https://github.com/37f/war3-reforged-trainer-fullclone/releases/tag/v2.2.9-fullclone-r39)
 - [Windows x64 单文件 EXE](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r39/War3ReforgedTrainer-v2.2.9-FullClone-R39.exe) · [完整源码 ZIP](https://github.com/37f/war3-reforged-trainer-fullclone/releases/download/v2.2.9-fullclone-r39/War3ReforgedTrainer-v2.2.9-FullClone-R39-source.zip)
